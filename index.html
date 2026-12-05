@@ -13,6 +13,107 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Sand GIS</title>
+<script id="sg-v6-guard">
+/* ═══ SandGIS v6 — Pengaman operasi (dimuat paling awal) ═══════════════════
+   • localStorage aman: bila diblokir browser (mode privat / kebijakan) memakai memori sementara,
+     bila penuh (quota) memberi peringatan sekali, bukan error diam-diam.
+   • Catatan error: semua error & promise gagal dicatat (50 terakhir) dan diberitahukan
+     dengan bahasa yang jelas, tanpa membanjiri layar. Bisa diunduh: Setting → Diagnostik.
+   • Pustaka CDN: dicek setelah halaman dimuat; bila pustaka peta gagal, tampil layar pemulihan. */
+(function(){
+  'use strict';
+  window.SG_VERSION = 'v6.0 (2026-12-04)';
+
+  /* ── localStorage aman ── */
+  var memStore = {}, lsOK = true;
+  try { var k='__sg_t'; window.localStorage.setItem(k,'1'); window.localStorage.removeItem(k); } catch(e){ lsOK = false; }
+  if (!lsOK) {
+    var shim = {
+      getItem:function(k){ return Object.prototype.hasOwnProperty.call(memStore,k)?memStore[k]:null; },
+      setItem:function(k,v){ memStore[k]=String(v); }, removeItem:function(k){ delete memStore[k]; },
+      clear:function(){ memStore={}; }, key:function(i){ return Object.keys(memStore)[i]||null; },
+      get length(){ return Object.keys(memStore).length; }
+    };
+    try { Object.defineProperty(window,'localStorage',{configurable:true,get:function(){ return shim; }}); } catch(e){}
+    window.__sgStorageBlocked = true;
+  } else {
+    try {
+      var proto = Object.getPrototypeOf(window.localStorage), origSet = proto.setItem, warned = false;
+      proto.setItem = function(k,v){
+        try { return origSet.call(this,k,v); }
+        catch(e){
+          if (!warned && e && (e.name==='QuotaExceededError' || e.code===22 || e.code===1014)) {
+            warned = true;
+            setTimeout(function(){ window.sgNotify && sgNotify('Penyimpanan browser penuh. Simpan project ke file (.sandgis) agar data tetap aman.','err',9000); },0);
+          }
+          throw e;
+        }
+      };
+    } catch(e){}
+  }
+
+  /* ── Catatan error ── */
+  var LOG = window.__sgErrLog = [];
+  var LIBS = { L:'Leaflet (peta)', JSZip:'JSZip (zip/SHP)', shp:'shpjs (baca SHP)', DxfParser:'DXF', GeoTIFF:'GeoTIFF', parseGeoraster:'Georaster (TIF)',
+    THREE:'Three.js (3D)', html2canvas:'html2canvas (ekspor gambar)', topojson:'TopoJSON', XLSX:'SheetJS (Excel)', Chart:'Chart.js (grafik)',
+    initSqlJs:'sql.js (GeoPackage)', proj4:'proj4 (proyeksi UTM)' };
+  var IGNORE = /ResizeObserver loop|^Script error\.?$|Non-Error promise rejection captured|AbortError|The user aborted|The operation was aborted|showSaveFilePicker|showOpenFilePicker|cancel+ed/i;
+  var lastShown = {}, shownCount = 0, windowStart = Date.now();
+  function friendly(msg){
+    var m = /(\w+) is not defined/.exec(msg) || /Can't find variable: (\w+)/.exec(msg);
+    if (m && LIBS[m[1]]) return 'Fitur ini butuh pustaka '+LIBS[m[1]]+' yang belum termuat. Periksa koneksi internet lalu muat ulang aplikasi.';
+    if (/Failed to fetch|NetworkError|Load failed|net::/i.test(msg)) return 'Koneksi gagal. Periksa internet; data yang sudah ada tidak terpengaruh.';
+    if (/QuotaExceeded|quota/i.test(msg)) return 'Penyimpanan browser penuh. Simpan project ke file (.sandgis).';
+    if (/out of memory|Array buffer allocation failed|Invalid array length/i.test(msg)) return 'Memori tidak cukup untuk proses ini. Coba data yang lebih kecil atau resolusi lebih rendah.';
+    return null;
+  }
+  function record(kind, msg, stack, src){
+    msg = String(msg||'Error tidak dikenal');
+    LOG.push({ t:new Date().toISOString(), kind:kind, msg:msg.slice(0,500), src:src||'', stack:String(stack||'').slice(0,1500) });
+    if (LOG.length > 50) LOG.shift();
+    if (IGNORE.test(msg)) return;
+    var key = msg.slice(0,120), now = Date.now();
+    if (lastShown[key] && now - lastShown[key] < 15000) return;     // pesan sama: sekali per 15 dtk
+    if (now - windowStart > 60000) { windowStart = now; shownCount = 0; }
+    if (++shownCount > 4) return;                                     // maksimal 4 pesan per menit
+    lastShown[key] = now;
+    var f = friendly(msg);
+    var text = f || ('Terjadi kesalahan: ' + msg.replace(/^Uncaught\s+/,'').slice(0,140) + '. Data Anda tidak hilang; ulangi langkah terakhir.');
+    var go = function(){ window.sgNotify ? sgNotify(text,'err',8000) : (typeof toast==='function' && toast(text,'err')); };
+    if (document.readyState === 'complete') go(); else window.addEventListener('load', function(){ setTimeout(go, 600); });
+  }
+  window.addEventListener('error', function(e){
+    if (e && e.target && e.target !== window && (e.target.tagName==='SCRIPT' || e.target.tagName==='LINK')) {
+      LOG.push({ t:new Date().toISOString(), kind:'resource', msg:'Gagal memuat '+(e.target.src||e.target.href) });
+      return;
+    }
+    if (e && (e.target && e.target.tagName === 'IMG')) return;       // tile/ikon gagal: tidak perlu diberitahu
+    record('error', e && (e.message || (e.error && e.error.message)), e && e.error && e.error.stack, e && e.filename ? (e.filename.split('/').pop()+':'+e.lineno) : '');
+  }, true);
+  window.addEventListener('unhandledrejection', function(e){
+    var r = e && e.reason;
+    record('promise', r && (r.message || r) , r && r.stack);
+  });
+
+  /* ── Cek pustaka setelah load ── */
+  window.addEventListener('load', function(){
+    var miss = Object.keys(LIBS).filter(function(k){ return typeof window[k] === 'undefined'; });
+    window.__sgMissingLibs = miss;
+    if (!miss.length) return;
+    LOG.push({ t:new Date().toISOString(), kind:'lib', msg:'Pustaka tidak termuat: '+miss.join(', ') });
+    if (miss.indexOf('L') > -1) {
+      var d = document.createElement('div'); d.id = 'sg-fatal';
+      d.innerHTML = '<div class="sgf-card"><b>Peta tidak dapat dimuat</b><p>Pustaka peta (Leaflet) gagal diunduh. Ini biasanya terjadi saat aplikasi pertama kali dibuka tanpa internet. Sambungkan internet lalu muat ulang; setelah itu aplikasi bisa dipakai offline.</p><button type="button" onclick="location.reload()">Muat ulang</button></div>';
+      document.body.appendChild(d);
+      return;
+    }
+    setTimeout(function(){
+      var names = miss.map(function(k){ return LIBS[k]; }).join(', ');
+      window.sgNotify && sgNotify('Mode terbatas: '+names+' belum termuat (offline?). Fitur lain tetap berjalan.','warn',9000);
+    }, 2500);
+  });
+})();
+</script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -2588,7 +2689,7 @@ html[data-theme="dark"] .sgc-seg button.on{color:#07210f}
 <script>
 (function(){var t0=Date.now(),done=false;
 function hide(){if(done)return;done=true;var el=document.getElementById('sg-splash');if(!el)return;
-var w=Math.max(0,1900-(Date.now()-t0));setTimeout(function(){el.classList.add('hide');setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el);var c=document.getElementById('sg-splash-css');if(c&&c.parentNode)c.parentNode.removeChild(c);},800);},w);}
+var w=Math.max(0,700-(Date.now()-t0));setTimeout(function(){el.classList.add('hide');setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el);var c=document.getElementById('sg-splash-css');if(c&&c.parentNode)c.parentNode.removeChild(c);},800);},w);}
 if(document.readyState==='complete')hide();else window.addEventListener('load',hide);
 setTimeout(hide,8000);})();
 </script>
@@ -4047,6 +4148,9 @@ setTimeout(hide,8000);})();
       <label style="cursor:pointer" title="Bentuk relief dari elevasi (Z) kontur DXF di area DXF; di luar area tetap memakai data ketinggian global"><input type="checkbox" id="t3d-dxfdem" onchange="t3dToggleDxfDem(this.checked)"> Relief ikut kontur DXF</label>
       <label style="cursor:pointer" title="Bentuk relief 3D dari DEM (TIF) yang sudah diunggah; di luar area DEM tetap memakai data ketinggian global"><input type="checkbox" id="t3d-tifdem" onchange="t3dToggleTifDem(this.checked)"> Relief ikut DEM (TIF)</label>
       <select id="t3d-tifsel" onfocus="t3dFillTifSel()" onchange="if(document.getElementById('t3d-tifdem').checked)t3dToggleTifDem(true)" style="font-size:10px;padding:3px 6px;max-width:170px"><option value="">— pilih DEM —</option></select>
+      <label style="cursor:pointer" title="Tempelkan foto/ortho (TIF berwarna) yang sudah diunggah ke permukaan relief 3D"><input type="checkbox" id="t3d-photo" onchange="t3dTogglePhoto(this.checked)"> Foto/Ortho (TIF)</label>
+      <select id="t3d-photosel" onfocus="t3dFillPhotoSel()" onchange="if(document.getElementById('t3d-photo').checked)t3dTogglePhoto(true)" style="font-size:10px;padding:3px 6px;max-width:170px"><option value="">— pilih foto —</option></select>
+      <label title="Transparansi foto di 3D">Opasitas <input type="range" id="t3d-photoop" min="10" max="100" step="5" value="100" oninput="t3dPhotoOpacity(this.value)" style="vertical-align:middle;width:70px"></label>
       <button onclick="t3dResetView()" style="font-size:10px;padding:3px 9px;cursor:pointer">↺ Reset</button>
       <span id="t3d-status"></span>
       <span style="flex:1"></span>
@@ -4153,10 +4257,11 @@ function sgTheme(){
   if(ico) ico.innerHTML = d
     ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
     : '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/>';
-  localStorage.setItem('sg_theme',d?'light':'dark');
+  try{ localStorage.setItem('sg_theme',d?'light':'dark'); }catch(e){}
 }
 (function(){
-  if(localStorage.getItem('sg_theme')==='dark'){
+  var _th=null; try{ _th=localStorage.getItem('sg_theme'); }catch(e){}
+  if(_th==='dark'){
     document.documentElement.setAttribute('data-theme','dark');
     document.addEventListener('DOMContentLoaded', function(){
       var txt=document.getElementById('sg-theme-txt');
@@ -32332,7 +32437,7 @@ html[lang=en] #rg-ribbon .rg-panel .sg-item .rg-lb{max-width:none;overflow:visib
   function doText(n){
     var p=n.parentNode; if(!p||SKIP.test(p.nodeName)) return;
     var e=TN.get(n);
-    if(e&&n.data===e.out){ if(lang!=='en'){n.data=e.orig; TN.delete(n);} return; }
+    var _sx=window.sgStripEmoji, _so=e&&_sx&&n.data!==e.out&&n.data===_sx(e.out); if(e&&(n.data===e.out||_so)){ if(lang!=='en'){n.data=_so?_sx(e.orig):e.orig; TN.delete(n);} return; }
     if(e) TN.delete(n);
     if(lang!=='en') return;
     var o=n.data,t=tr1(o); if(t!==o){TN.set(n,{orig:o,out:t}); n.data=t;}}
@@ -32341,7 +32446,7 @@ html[lang=en] #rg-ribbon .rg-panel .sg-item .rg-lb{max-width:none;overflow:visib
     var rec=AN.get(el)||{},touched=false;
     ATTR.forEach(function(a){
       var cur=el.getAttribute(a), e=rec[a];
-      if(e&&cur===e.out){ if(lang!=='en'){el.setAttribute(a,e.orig); delete rec[a];} return; }
+      var _sx=window.sgStripEmoji, _so=e&&_sx&&cur!==e.out&&cur===_sx(e.out).trim(); if(e&&(cur===e.out||_so)){ if(lang!=='en'){el.setAttribute(a,_so?_sx(e.orig).trim():e.orig); delete rec[a];} return; }
       if(e) delete rec[a];
       if(lang!=='en'||!cur) return;
       var t=tr1(cur); if(t!==cur){rec[a]={orig:cur,out:t}; el.setAttribute(a,t); touched=true;}});
@@ -37242,7 +37347,7 @@ window.addEventListener('load',function(){ installRibbon(); });
   function tifs(){ return (typeof _tifLayers!=='undefined'&&_tifLayers||[]).filter(function(l){ return l&&l.georaster&&!l.isRGB&&l.georaster.values&&l.georaster.values[0]; }); }
   window.t3dFillTifSel=function(){
     var s=document.getElementById('t3d-tifsel'); if(!s) return; var keep=s.value, d=tifs();
-    s.innerHTML=d.length?d.map(function(l){ return '<option value="'+String(l.id).replace(/"/g,'&quot;')+'">'+String(l.name).replace(/</g,'&lt;')+'</option>'; }).join(''):'<option value="">(belum ada TIF)</option>';
+    s.innerHTML=d.length?d.map(function(l){ return '<option value="'+String(l.id).replace(/"/g,'&quot;')+'">'+String(l.name).replace(/</g,'&lt;')+'</option>'; }).join(''):'<option value="">(belum ada DEM)</option>';
     if(keep&&d.some(function(l){return l.id===keep;})) s.value=keep;
   };
   function buildGrid(l){
@@ -37269,7 +37374,7 @@ window.addEventListener('load',function(){ installRibbon(); });
     var dx=document.getElementById('t3d-dxfdem');
     if(!on){ _t3d.demSrc='dem'; try{ m.setTerrain({source:'dem',exaggeration:_t3d.ex}); }catch(e){} _t3dStatus(''); return; }
     t3dFillTifSel(); var id=document.getElementById('t3d-tifsel').value, l=tifs().find(function(x){return x.id===id;});
-    if(!l){ _t3dStatus('⚠ Unggah DEM (TIF) dulu lewat tab Data'); if(cb) cb.checked=false; return; }
+    if(!l){ _t3dStatus('⚠ Belum ada DEM (TIF elevasi). Untuk foto/ortho berwarna pakai opsi "Foto/Ortho (TIF)"'); if(cb) cb.checked=false; return; }
     if(dx) dx.checked=false;
     _t3dStatus('Membaca DEM…'); await new Promise(function(r){ setTimeout(r,30); });
     var G=null; try{ G=buildGrid(l); }catch(e){ console.error(e); }
@@ -37289,6 +37394,97 @@ window.addEventListener('load',function(){ installRibbon(); });
   if(typeof _o==='function') window.t3dToggleDxfDem=function(on){ if(on){ var c=document.getElementById('t3d-tifdem'); if(c) c.checked=false; } return _o.apply(this,arguments); };
   var _op=window.openTerrain3D;
   if(typeof _op==='function') window.openTerrain3D=function(){ var r=_op.apply(this,arguments); try{ t3dFillTifSel(); }catch(e){} return r; };
+})();
+</script>
+<script id="sg-t3d-photo">
+/* 3D Medan: foto/ortho TIF berwarna (RGB) ditempelkan ke permukaan relief.
+   Foto tidak punya data elevasi, jadi relief tetap dari DEM global (atau DEM/kontur yang dipilih); foto hanya jadi "tekstur". */
+(function(){
+  var cur = null; /* {sid, url} foto yang sedang tampil */
+  function rgbs(){ return (typeof _tifLayers!=='undefined'&&_tifLayers||[]).filter(function(l){
+    return l&&l.georaster&&l.isRGB&&l.georaster.values&&l.georaster.values.length>=3&&l.georaster.values[0]; }); }
+  window.t3dFillPhotoSel=function(){
+    var s=document.getElementById('t3d-photosel'); if(!s) return; var keep=s.value, d=rgbs();
+    s.innerHTML=d.length?d.map(function(l){ return '<option value="'+String(l.id).replace(/"/g,'&quot;')+'">'+String(l.name).replace(/</g,'&lt;')+'</option>'; }).join(''):'<option value="">(belum ada foto TIF)</option>';
+    if(keep&&d.some(function(l){return l.id===keep;})) s.value=keep;
+  };
+  /* resampel raster WGS84 (grid lon/lat) -> kanvas Web-Mercator, supaya pas dengan MapLibre */
+  function build(l){
+    var g=l.georaster, pw=Math.abs(g.pixelWidth), ph=Math.abs(g.pixelHeight), nd=g.noDataValue;
+    var west=g.xmin, east=g.xmin+g.width*pw, north=g.ymax, south=g.ymax-g.height*ph;
+    if(!(Math.abs(west)<=180&&Math.abs(east)<=180&&Math.abs(north)<=90&&Math.abs(south)<=90)) return null;
+    var sw=_t3dMerc(west,south), ne=_t3dMerc(east,north), W=ne[0]-sw[0], H=ne[1]-sw[1];
+    var MAX=4096;
+    var cw, ch; if(W>=H){ cw=Math.min(MAX,Math.max(g.width,2)); ch=Math.max(2,Math.round(cw*H/W)); } else { ch=Math.min(MAX,Math.max(g.height,2)); cw=Math.max(2,Math.round(ch*W/H)); }
+    var cv=document.createElement('canvas'); cv.width=cw; cv.height=ch;
+    var ctx=cv.getContext('2d'), im=ctx.createImageData(cw,ch), d=im.data, R=6378137;
+    var B0=g.values[0], B1=g.values[1], B2=g.values[2];
+    for(var y=0;y<ch;y++){
+      var my=ne[1]-(y+.5)/ch*H, lat=(2*Math.atan(Math.exp(my/R))-Math.PI/2)*180/Math.PI, r=Math.floor((north-lat)/ph);
+      if(r<0||r>=g.height) continue; var r0=B0[r], r1=B1[r], r2=B2[r]; if(!r0||!r1||!r2) continue;
+      for(var x=0;x<cw;x++){
+        var lon=west+(x+.5)/cw*(east-west), c=Math.floor((lon-west)/pw);
+        if(c<0||c>=g.width) continue;
+        var a=r0[c], b=r1[c], e=r2[c];
+        if(a==null||a!==a||b==null||b!==b||e==null||e!==e||a===nd) continue;
+        var o=(y*cw+x)*4; d[o]=a; d[o+1]=b; d[o+2]=e; d[o+3]=255;
+      }
+    }
+    ctx.putImageData(im,0,0);
+    return { cv:cv, coords:[[west,north],[east,north],[east,south],[west,south]] };
+  }
+  function removePhoto(){
+    var m=_t3d.map; if(m&&cur){ try{ if(m.getLayer(cur.sid)) m.removeLayer(cur.sid); if(m.getSource(cur.sid)) m.removeSource(cur.sid); }catch(e){} }
+    if(cur&&cur.url){ try{ URL.revokeObjectURL(cur.url); }catch(e){} }
+    cur=null;
+  }
+  function toUrl(cv){ return new Promise(function(res){
+    try{ cv.toBlob(function(b){ res(b?URL.createObjectURL(b):cv.toDataURL('image/png')); },'image/png'); }catch(e){ res(cv.toDataURL('image/png')); } }); }
+  window.t3dTogglePhoto=async function(on){
+    var m=_t3d.map, cb=document.getElementById('t3d-photo'); if(!m) return;
+    removePhoto();
+    if(!on){ _t3dStatus(''); return; }
+    t3dFillPhotoSel(); var id=document.getElementById('t3d-photosel').value, l=rgbs().find(function(x){return x.id===id;});
+    if(!l){ _t3dStatus('⚠ Belum ada foto/ortho TIF berwarna. Unggah lewat tab Data → TIF / DEMNAS'); if(cb) cb.checked=false; return; }
+    _t3dStatus('Menyiapkan foto…'); await new Promise(function(r){ setTimeout(r,30); });
+    var B=null; try{ B=build(l); }catch(e){ console.error(e); }
+    if(!_t3d.map||_t3d.map!==m) return;
+    if(!B){ _t3dStatus('⚠ Foto tidak bisa dipakai (koordinat bukan Lon/Lat atau data kosong)'); if(cb) cb.checked=false; return; }
+    var url=await toUrl(B.cv); if(!_t3d.map||_t3d.map!==m){ try{URL.revokeObjectURL(url);}catch(e){} return; }
+    var sid='photo-'+id;
+    try{
+      m.addSource(sid,{type:'image',url:url,coordinates:B.coords});
+      var op=(parseInt(document.getElementById('t3d-photoop').value,10)||100)/100;
+      m.addLayer({id:sid,type:'raster',source:sid,paint:{'raster-opacity':op,'raster-fade-duration':0,'raster-resampling':'linear'}}, m.getLayer('app-fill-shp')?'app-fill-shp':undefined);
+      cur={sid:sid,url:url};
+      _t3dStatus('✓ Foto ditempel ke relief: '+l.name); setTimeout(function(){ _t3dStatus(''); },4000);
+    }catch(e){ console.error(e); _t3dStatus('⚠ Gagal menempel foto ke 3D'); if(cb) cb.checked=false; try{URL.revokeObjectURL(url);}catch(_){} }
+  };
+  window.t3dPhotoOpacity=function(v){
+    var m=_t3d.map; if(!m||!cur||!m.getLayer(cur.sid)) return;
+    try{ m.setPaintProperty(cur.sid,'raster-opacity',(parseInt(v,10)||100)/100); }catch(e){}
+  };
+  /* saat 3D dibuka: kalau ada foto TIF yang tampil di peta 2D, langsung tempelkan */
+  var _op=window.openTerrain3D;
+  if(typeof _op==='function') window.openTerrain3D=function(){
+    cur=null;
+    var cb=document.getElementById('t3d-photo'); if(cb) cb.checked=false;
+    var r=_op.apply(this,arguments);
+    try{
+      t3dFillPhotoSel();
+      var vis=rgbs().filter(function(l){ try{ return _t3dLayerVisible(l); }catch(e){ return true; } });
+      if(vis.length){
+        var s=document.getElementById('t3d-photosel'); if(s) s.value=vis[vis.length-1].id;
+        var n=0, iv=setInterval(function(){
+          var m=_t3d.map;
+          if(m&&m.getLayer&&m.getLayer('app-fill-shp')){ clearInterval(iv);
+            var c=document.getElementById('t3d-photo'); if(c){ c.checked=true; t3dTogglePhoto(true); } }
+          else if(++n>80) clearInterval(iv);
+        },250);
+      }
+    }catch(e){}
+    return r;
+  };
 })();
 </script>
 <!-- GEOMEDIT:BEGIN -->
@@ -39770,5 +39966,598 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 </script>
 <!-- SEGMENTASI-PROFIL:END -->
 
+<style id="sg-v6-pro">
+/* ═══ SandGIS v6 — Tampilan profesional ═══════════════════════════════════
+   Lapisan terakhir: hanya tampilan, tidak mengubah ID/struktur/logika.
+   Prinsip: satu set ikon garis monokrom, warna aksen hanya hijau logo untuk aksi utama
+   & status, merah/oranye hanya untuk bahaya/peringatan. Warna data (titik, layer) tidak disentuh. */
+html[data-theme="light"]{--ico:#34463b;--ico-mute:#7b8d81;--hov:rgba(20,38,27,.06);--sel:rgba(26,127,60,.12);--ring:0 0 0 2px rgba(26,127,60,.45);--t-ok:#1a7f3c;--t-warn:#b86e00;--t-err:#c0392b;--t-info:#2a6f97}
+html[data-theme="dark"]{--ico:#c4d6ca;--ico-mute:#8aa092;--hov:rgba(255,255,255,.06);--sel:rgba(76,192,106,.16);--ring:0 0 0 2px rgba(76,192,106,.55);--t-ok:#4cc06a;--t-warn:#e6a23c;--t-err:#ef6b5b;--t-info:#6fb3d9}
+
+/* ── Ikon v6 ── */
+svg.sgi{width:1.15em;height:1.15em;flex:0 0 auto;vertical-align:-.2em;stroke-width:1.8;overflow:visible}
+svg.sgi + *{margin-left:0}
+svg.sgi.sgi-l{margin-right:.4em}
+svg.sgi.sgi-t{margin-left:.35em}
+svg.sgi-close{width:14px;height:14px;margin:0!important;vertical-align:middle}
+svg.sgi-dot,svg.sgi-square{width:.95em;height:.95em}
+
+/* ── Ribbon: ikon seragam monokrom, tanpa chip warna-warni ── */
+@media (min-width:701px){
+  #rg-ribbon .rg-panel .sg-item{border-radius:4px!important;transition:background .12s,color .12s}
+  #rg-ribbon .rg-panel .sg-ico{width:30px!important;height:26px!important;background:none!important;border-radius:0!important;color:var(--ico)!important;transform:none!important}
+  #rg-ribbon .rg-panel .sg-ico svg{width:22px!important;height:22px!important;stroke-width:1.6!important;margin:0!important}
+  #rg-ribbon .rg-panel .sg-item:hover{background:var(--hov)!important}
+  #rg-ribbon .rg-panel .sg-item:hover .sg-ico{color:var(--sg)!important;background:none!important}
+  #rg-ribbon .rg-panel .sg-item:active{background:var(--sel)!important}
+  #rg-ribbon .rg-panel .sg-item.on,#rg-ribbon .rg-panel .sg-item.active,#rg-ribbon .rg-panel .sg-item[aria-pressed="true"]{background:var(--sel)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sg) 35%,transparent)}
+  #rg-ribbon .rg-panel .sg-item.on .sg-ico,#rg-ribbon .rg-panel .sg-item.active .sg-ico{color:var(--sg)!important}
+  #rg-ribbon .sg-item.rg-danger .sg-ico,#rg-ribbon .sg-item[style*="#ef4444"] .sg-ico{color:var(--t-err)!important}
+  #rg-ribbon .rg-panel .sg-item[style*="#ef4444"]{color:var(--txt)!important}
+  #rg-ribbon .sg-item.rg-danger,#rg-ribbon .sg-item.rg-danger .rg-lb{color:var(--txt)!important}
+  #rg-ribbon .sg-item.rg-danger:hover{background:color-mix(in srgb,var(--t-err) 9%,transparent)!important}
+  #rg-ribbon .rg-gn{font-size:10.5px!important;letter-spacing:.02em;color:var(--ico-mute)!important}
+  #rg-ribbon .rg-g + .rg-g{border-left:1px solid var(--rg-line)!important}
+}
+#rg-ribbon .sg-item[style*="opacity"] .sg-ico,#rg-ribbon .sg-item.disabled .sg-ico{color:var(--ico-mute)!important}
+#rg-tabs .rg-tab{font-weight:550}
+#rg-tabs .rg-tab[aria-selected="true"]{font-weight:650}
+
+/* Ikon bar atas (simpan, buka, undo...) satu warna */
+#sg-bar .sg-btn:not(.sg-btn-p) svg{color:var(--ico)}
+
+/* ── Warna "neon" lama → palet aplikasi (hanya UI, bukan data peta/legenda) ── */
+:is([style*="color:#38bdf8"],[style*="color:#60aef0"],[style*="color:#a78bfa"],[style*="color:#f472b6"],[style*="color:#4488ff"],[style*="color:#b39dff"],[style*="color:#3a9efd"],[style*="color:#00b8d4"],[style*="color:#7fd1c4"],[style*="color:#8bb8b0"],[style*="color:#34d399"],[style*="color:#f5c030"],[style*="color: #38bdf8"],[style*="color: #60aef0"],[style*="color: #34d399"]):not(.leaflet-pane *):not([class*="legend"] *):not([id*="legend"] *):not([class*="sw"]):not(.sg-dot){color:var(--sg)!important}
+:is([style*="text-transform:uppercase"],[style*="text-transform: uppercase"]):is([style*="color:#38bdf8"],[style*="color:#60aef0"],[style*="color:#a78bfa"],[style*="color:#f472b6"],[style*="color:#34d399"],[style*="color:#f5c030"],[style*="color:#7fd1c4"],[style*="color:#00b8d4"],[style*="color:var(--txt)"]):not(.leaflet-pane *){color:var(--txt2)!important;letter-spacing:.06em!important;font-size:11px!important}
+:is([style*="rgba(56,189,248"],[style*="rgba(96,174,240"],[style*="rgba(167,139,250"],[style*="rgba(244,114,182"],[style*="rgba(68,136,255"],[style*="rgba(0,184,212"],[style*="rgba(26,176,166"],[style*="rgba(124,92,255"],[style*="rgba(56, 189, 248"],[style*="rgba(96, 174, 240"]):not(.leaflet-pane *):not([class*="legend"] *):not([id*="legend"] *):not([class*="sw"]):not([style*="rgba(6,10,18"]):not([style*="rgba(13,18,30"]):not([style*="rgba(15,23,42"]):not([style*="#0"]):not([style*="#1"]){background:var(--card2)!important;border-color:var(--brd)!important}
+:is([style*="rgba(52,211,153"],[style*="rgba(245,192,48"],[style*="rgba(52, 211, 153"]):not(.leaflet-pane *):not([class*="legend"] *):not([id*="legend"] *):not([class*="sw"]){background:var(--sg3)!important;border-color:color-mix(in srgb,var(--sg) 28%,transparent)!important}
+button:is([style*="rgba(56,189,248"],[style*="rgba(96,174,240"],[style*="rgba(167,139,250"],[style*="rgba(244,114,182"],[style*="rgba(68,136,255"],[style*="rgba(0,184,212"],[style*="rgba(26,176,166"]){background:var(--card)!important;color:var(--txt)!important}
+button:is([style*="rgba(56,189,248"],[style*="rgba(96,174,240"],[style*="rgba(167,139,250"],[style*="rgba(244,114,182"],[style*="rgba(68,136,255"],[style*="rgba(0,184,212"],[style*="rgba(26,176,166"],[style*="rgba(52,211,153"]):hover{background:var(--sg3)!important;border-color:var(--sg)!important}
+
+
+/* Warna yang di-set lewat JS (browser menulisnya sebagai rgb(...)) */
+:is([style*="color: rgb(56, 189, 248)"],[style*="color: rgb(96, 174, 240)"],[style*="color: rgb(167, 139, 250)"],[style*="color: rgb(244, 114, 182)"],[style*="color: rgb(68, 136, 255)"],[style*="color: rgb(179, 157, 255)"],[style*="color: rgb(58, 158, 253)"],[style*="color: rgb(0, 184, 212)"],[style*="color: rgb(127, 209, 196)"],[style*="color: rgb(139, 184, 176)"],[style*="color: rgb(52, 211, 153)"],[style*="color: rgb(245, 192, 48)"],[style*="color: rgb(251, 113, 133)"],[style*="color:#fb7185"]):not(.leaflet-pane *):not([class*="legend"] *):not([id*="legend"] *):not([class*="sw"]):not(.sg-dot){color:var(--sg)!important}
+:is([style*="border-color: rgb(56, 189, 248)"],[style*="border-color: rgb(245, 192, 48)"],[style*="border-color: rgb(96, 174, 240)"]):not(.leaflet-pane *){border-color:var(--brd)!important}
+
+/* ── Tombol: bentuk, fokus, dan status nonaktif seragam ── */
+button,.btn,.ca-b,.sv-btn,.cw-b,.th-b,.sgp-b,.sgp-btn,.sg-btn,.sa-btn,.shp-tb{font-family:var(--ui);transition:background-color .12s,border-color .12s,color .12s,box-shadow .12s}
+.ca-b,.sv-btn,.cw-b,.th-b,.sgp-b,.sgp-btn,.sa-btn,.btn{border-radius:5px!important}
+button:disabled,.ca-b:disabled,.sv-btn:disabled,.btn:disabled{opacity:.5!important;cursor:not-allowed!important;filter:saturate(.4)}
+:is(button,[role="button"],.sg-item,a,select,input,textarea,summary):focus-visible{outline:none!important;box-shadow:var(--ring)!important}
+button svg.sgi{vertical-align:-.22em}
+input[type="text"],input[type="number"],input[type="search"],select,textarea{accent-color:var(--sg)}
+input[type="checkbox"],input[type="radio"],input[type="range"]{accent-color:var(--sg)}
+
+/* ── Notifikasi ── */
+#sg-toast{gap:8px!important;bottom:28px!important;max-width:min(560px,94vw)}
+#sg-toast .sg-t{display:flex!important;align-items:flex-start;gap:9px;white-space:normal!important;max-width:min(560px,94vw);text-align:left!important;
+  padding:9px 12px 9px 11px!important;border-radius:6px!important;border:1px solid var(--brd)!important;border-left:3px solid var(--t-ok)!important;
+  background:var(--panel,var(--card))!important;color:var(--txt)!important;font-size:12.5px!important;line-height:1.45;box-shadow:0 6px 22px rgba(10,25,15,.18)!important;pointer-events:auto!important;
+  animation:sg6In .16s ease-out both!important}
+#sg-toast .sg-t > svg.sgi{width:17px;height:17px;margin:1px 0 0!important;color:var(--t-ok)}
+#sg-toast .sg-t span{flex:1 1 auto;min-width:0}
+#sg-toast .sgt-warn{border-left-color:var(--t-warn)!important}#sg-toast .sgt-warn > svg.sgi{color:var(--t-warn)}
+#sg-toast .sgt-err{border-left-color:var(--t-err)!important}#sg-toast .sgt-err > svg.sgi{color:var(--t-err)}
+#sg-toast .sgt-info{border-left-color:var(--t-info)!important}#sg-toast .sgt-info > svg.sgi{color:var(--t-info)}
+#sg-toast .sgt-x{flex:0 0 auto;margin:-2px -4px 0 4px;width:22px;height:22px;display:grid;place-items:center;border:0;border-radius:4px;background:none;color:var(--mute);cursor:pointer;padding:0}
+#sg-toast .sgt-x:hover{background:var(--hov);color:var(--txt)}
+#sg-toast .sgt-x svg{width:14px;height:14px;margin:0!important}
+#sg-toast .sgt-out{opacity:0;transform:translateY(6px);transition:opacity .16s,transform .16s}
+#sg-toast .sgt-bump{animation:sg6Bump .25s ease-out}
+@keyframes sg6In{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes sg6Bump{50%{transform:scale(1.03)}}
+
+/* ── Status offline ── */
+#sg-net{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;margin-left:6px;border-radius:999px;font:600 11.5px var(--ui);color:var(--t-warn);background:color-mix(in srgb,var(--t-warn) 12%,transparent);border:1px solid color-mix(in srgb,var(--t-warn) 35%,transparent);white-space:nowrap}
+#sg-net[hidden]{display:none}
+#sg-net svg{width:14px;height:14px;margin:0!important}
+
+/* ── Dialog v6 (Cadangan, Diagnostik) ── */
+.sg6-ov{position:fixed;inset:0;z-index:20000;background:rgba(8,18,12,.42);display:grid;place-items:center;padding:16px;animation:sg6Fade .14s ease-out}
+@keyframes sg6Fade{from{opacity:0}}
+.sg6-dlg{width:min(560px,100%);max-height:min(80vh,720px);display:flex;flex-direction:column;background:var(--panel,var(--card));color:var(--txt);border:1px solid var(--brd);border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.28);font:13px/1.45 var(--ui);overflow:hidden}
+.sg6-h{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--brd2)}
+.sg6-h b{font-size:14px;font-weight:650}
+.sg6-x{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:5px;background:none;color:var(--mute);cursor:pointer}
+.sg6-x:hover{background:var(--hov);color:var(--txt)}.sg6-x svg{width:16px;height:16px;margin:0!important}
+.sg6-b{padding:12px 14px;overflow:auto}
+.sg6-note{margin:0 0 10px;color:var(--txt2);font-size:12.5px}
+.sg6-list{display:flex;flex-direction:column;border:1px solid var(--brd2);border-radius:6px;overflow:hidden}
+.sg6-row{display:flex;align-items:center;gap:8px;padding:9px 10px;border-top:1px solid var(--brd2)}
+.sg6-row:first-child{border-top:0}
+.sg6-row > div{flex:1;min-width:0;display:flex;flex-direction:column}
+.sg6-row small{color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sg6-empty{padding:18px 12px;color:var(--mute);text-align:center;font-size:12.5px}
+.sg6-f{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--brd2);background:var(--card2)}
+.sg6-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--brd);border-radius:5px;background:var(--card);color:var(--txt);font:600 12.5px var(--ui);cursor:pointer}
+.sg6-btn:hover{border-color:var(--sg);background:var(--sg3)}
+.sg6-btn svg{width:15px;height:15px;margin:0!important}
+.sg6-pri{background:var(--sg);border-color:var(--sg);color:var(--accent-fg,#fff)}
+.sg6-pri:hover{background:color-mix(in srgb,var(--sg) 88%,#000);border-color:var(--sg);color:var(--accent-fg,#fff)}
+.sg6-kv{display:grid;grid-template-columns:minmax(150px,40%) 1fr;gap:6px 14px;font-size:12.5px}
+.sg6-kv span{color:var(--txt2)}.sg6-kv b{font-weight:600;word-break:break-word}
+.sg6-kv .good{color:var(--t-ok)}.sg6-kv .bad{color:var(--t-err)}
+.sg6-log{margin-top:12px;padding:8px 10px;max-height:180px;overflow:auto;border-radius:5px;background:var(--inp);border:1px solid var(--brd2);font:11.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--txt2)}
+
+/* ── Layar pemulihan bila pustaka peta gagal ── */
+#sg-fatal{position:fixed;inset:0;z-index:100001;display:grid;place-items:center;background:var(--bg,#edf3ee);font-family:var(--ui,system-ui)}
+#sg-fatal .sgf-card{max-width:440px;padding:22px 24px;border:1px solid var(--brd,#c3d3c8);border-radius:8px;background:var(--card,#fff);color:var(--txt,#14261b);box-shadow:0 10px 30px rgba(0,0,0,.12)}
+#sg-fatal b{font-size:16px}#sg-fatal p{font-size:13px;line-height:1.55;color:var(--txt2,#3f5848)}
+#sg-fatal button{height:34px;padding:0 16px;border:0;border-radius:5px;background:#1a7f3c;color:#fff;font-weight:600;cursor:pointer}
+
+/* ── Kerapian umum ── */
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--txt) 22%,transparent) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--txt) 20%,transparent);border-radius:10px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--txt) 34%,transparent)}
+::-webkit-scrollbar-track{background:transparent}
+.leaflet-bar a,.leaflet-control-zoom a{color:var(--ico)!important}
+.leaflet-container{font-family:var(--ui)}
+#sg-as-banner svg.sgi{color:var(--sg)}
+@media (prefers-reduced-motion:reduce){#sg-toast .sg-t,.sg6-ov{animation:none!important}}
+/* Ikon ribbon: elemen di dalam SVG yang memakai warna tetap ikut warna ikon */
+#rg-ribbon .rg-panel .sg-ico svg [stroke]:not([stroke="none"]):not([stroke="currentColor"]){stroke:currentColor}
+#rg-ribbon .rg-panel .sg-ico svg [fill]:not([fill="none"]):not([fill="currentColor"]){fill:currentColor}
+</style>
+<script id="sg-v6-ui">
+/* ═══ SandGIS v6 — Ikon seragam, notifikasi, cadangan berkala, status offline, diagnostik ═══ */
+(function(){
+  'use strict';
+  /* SandGIS v6 — set ikon garis (24×24, stroke = currentColor). Satu gaya untuk seluruh UI. */
+var SGI = {
+  'alert':'<path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.2"/><path d="M12 17.2h.01"/>',
+  'check':'<path d="M4.5 12.5 9.5 17.5 19.5 6.5"/>',
+  'check-circle':'<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16.2 9.4"/>',
+  'x':'<path d="M6 6l12 12M18 6 6 18"/>',
+  'x-circle':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  'bolt':'<path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12z"/>',
+  'pin':'<path d="M12 21.5s6.5-5.9 6.5-11.4a6.5 6.5 0 0 0-13 0c0 5.5 6.5 11.4 6.5 11.4z"/><circle cx="12" cy="10" r="2.4"/>',
+  'download':'<path d="M12 4v11"/><path d="m7 10.5 5 5 5-5"/><path d="M4.5 19.5h15"/>',
+  'upload':'<path d="M12 15.5v-11"/><path d="m7 9 5-5 5 5"/><path d="M4.5 19.5h15"/>',
+  'ruler':'<path d="M3.5 16.5 16.5 3.5l4 4-13 13z"/><path d="m7.5 12.5 1.8 1.8M10.5 9.5l1.8 1.8M13.5 6.5l1.8 1.8"/>',
+  'set-square':'<path d="M4 20V4l16 16z"/><path d="M8 16v-3.5l3.5 3.5z"/>',
+  'hourglass':'<path d="M6.5 3.5h11M6.5 20.5h11"/><path d="M7.5 3.5c0 4.5 4.5 5.5 4.5 8.5s-4.5 4-4.5 8.5M16.5 3.5c0 4.5-4.5 5.5-4.5 8.5s4.5 4 4.5 8.5"/>',
+  'trash':'<path d="M4 6.5h16"/><path d="M9.5 6.5V4.5h5v2"/><path d="M6.5 6.5l.9 13a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4l.9-13"/><path d="M10 10.5v6.5M14 10.5v6.5"/>',
+  'pencil':'<path d="M15.5 4.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/><path d="m13.5 6.5 3 3"/>',
+  'mountain':'<path d="M2.5 19.5 9 8l4 7 2.5-4 6 8.5z"/><path d="m7.3 11 1.7 1.3 1.6-1.3"/>',
+  'palette':'<path d="M12 3a9 9 0 1 0 0 18c1.3 0 1.9-.8 1.9-1.8 0-1.2-1-1.6-1-2.7 0-1 .8-1.8 1.9-1.8H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.3" r="1"/>',
+  'chart-line':'<path d="M3.5 3.5v17h17"/><path d="m7 15 4-5 3 3 5.5-6.5"/>',
+  'chart-bar':'<path d="M3.5 3.5v17h17"/><path d="M8 16.5v-5M12.5 16.5V8M17 16.5v-8.5"/>',
+  'eye':'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  'search':'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+  'clipboard':'<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M8.5 10h7M8.5 14h7M8.5 17.5h4"/>',
+  'image':'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="m3.5 17.5 5-5 4 4 2.5-2.5 5.5 5"/>',
+  'play':'<path d="M7 4.5v15l12-7.5z"/>',
+  'pause':'<path d="M8 5v14M16 5v14"/>',
+  'stop':'<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  'layers':'<path d="M12 3l9 5-9 5-9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 16.5 9 5 9-5"/>',
+  'undo':'<path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H15a5 5 0 0 1 0 10h-3"/>',
+  'redo':'<path d="m15 14 4.5-4.5L15 5"/><path d="M19.5 9.5H9a5 5 0 0 0 0 10h3"/>',
+  'refresh':'<path d="M20 11.5A8 8 0 0 0 5.6 6.8L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 12.5a8 8 0 0 0 14.4 4.7L20 15.5"/><path d="M20 20v-4.5h-4.5"/>',
+  'settings':'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.6M12 18.9v2.6M4.9 4.9l1.9 1.9M17.2 17.2l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.9 19.1l1.9-1.9M17.2 6.8l1.9-1.9"/><circle cx="12" cy="12" r="6.5"/>',
+  'map':'<path d="M9 4.5 3.5 6.5v13l5.5-2 6 2 5.5-2v-13l-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
+  'magnet':'<path d="M5 4.5h4V12a3 3 0 0 0 6 0V4.5h4V12a7 7 0 0 1-14 0z"/><path d="M5 8.5h4M15 8.5h4"/>',
+  'waves':'<path d="M2.5 8c1.6 0 1.6-1.5 3.2-1.5S7.3 8 8.9 8s1.6-1.5 3.1-1.5S13.6 8 15.2 8s1.6-1.5 3.1-1.5S19.9 8 21.5 8"/><path d="M2.5 13c1.6 0 1.6-1.5 3.2-1.5s1.6 1.5 3.2 1.5 1.6-1.5 3.1-1.5 1.6 1.5 3.2 1.5 1.6-1.5 3.1-1.5 1.6 1.5 3.2 1.5"/><path d="M2.5 18c1.6 0 1.6-1.5 3.2-1.5s1.6 1.5 3.2 1.5 1.6-1.5 3.1-1.5 1.6 1.5 3.2 1.5 1.6-1.5 3.1-1.5 1.6 1.5 3.2 1.5"/>',
+  'pointer':'<path d="m5 3.5 13 6.2-5.6 1.6L9.9 17z"/><path d="m12.4 11.3 5.1 5.1"/>',
+  'folder':'<path d="M3 6.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  'folder-open':'<path d="M3 18.5V6.5a2 2 0 0 1 2-2h4l2 2.5h6.5a2 2 0 0 1 2 2V10"/><path d="M3 18.5 5.6 11a1.5 1.5 0 0 1 1.4-1h13.4a1 1 0 0 1 .9 1.3L19 18.5z"/>',
+  'tag':'<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.4"/>',
+  'compass':'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  'scissors':'<circle cx="6" cy="6.5" r="2.6"/><circle cx="6" cy="17.5" r="2.6"/><path d="M8.2 8 20 18M8.2 16 20 6"/>',
+  'globe':'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
+  'ban':'<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+  'rain':'<path d="M7 15.5a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.2 1.6A3.8 3.8 0 0 1 17.5 15.5"/><path d="m8.5 18-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5"/>',
+  'history':'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/>',
+  'clock':'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+  'file':'<path d="M14 3H6.5a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/>',
+  'camera':'<path d="M3 8.5a2 2 0 0 1 2-2h2.3L9 4h6l1.7 2.5H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
+  'database':'<ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>',
+  'archive':'<rect x="3" y="4" width="18" height="4.5" rx="1"/><path d="M4.5 8.5v10a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-10"/><path d="M10 12.5h4"/>',
+  'plane':'<path d="M21 15.5 13.5 11V5a1.5 1.5 0 0 0-3 0v6L3 15.5v2l7.5-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5l-2-1.5v-4l7.5 2.5z"/>',
+  'building':'<rect x="4" y="3" width="11" height="18" rx="1"/><path d="M15 9h4a1 1 0 0 1 1 1v11"/><path d="M2.5 21h19"/><path d="M7.5 7h4M7.5 11h4M7.5 15h4"/>',
+  'pen':'<path d="M12.5 5.5 18.5 11.5"/><path d="M3.5 20.5 5 15 15.5 4.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L9 19z"/>',
+  'printer':'<path d="M6.5 9V3.5h11V9"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6.5 14h11v6.5h-11z"/>',
+  'cube':'<path d="M12 2.8 20.5 7.5v9L12 21.2 3.5 16.5v-9z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9.2"/>',
+  'unlock':'<rect x="4.5" y="10.5" width="15" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 7.7-1.5"/>',
+  'factory':'<path d="M2.5 20.5V10l6 3.5V10l6 3.5V5h3l1 7.5h3v8z"/><path d="M2.5 20.5h19"/>',
+  'droplet':'<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z"/>',
+  'bulb':'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2v.5h5V16c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>',
+  'paint':'<path d="m4 11 7-7 8 8-7 7a2 2 0 0 1-2.8 0L4 13.8A2 2 0 0 1 4 11z"/><path d="M4.5 12h14"/><path d="M20 15s1.5 2 1.5 3a1.5 1.5 0 0 1-3 0c0-1 1.5-3 1.5-3z"/>',
+  'target':'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  'package':'<path d="M12 2.8 20.5 7.5v9L12 21.2 3.5 16.5v-9z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9.2M7.8 5.2l8.5 4.7"/>',
+  'puzzle':'<path d="M4 8.5h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4H4v-4a2 2 0 1 0 0-4z"/>',
+  'scale':'<path d="M12 3.5v17M7 20.5h10M5 6.5h14"/><path d="M5 6.5 2.5 13a2.5 2.5 0 0 0 5 0zM19 6.5 16.5 13a2.5 2.5 0 0 0 5 0z"/>',
+  'calendar':'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+  'save':'<path d="M5 3.5h11l3.5 3.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z"/><path d="M7.5 3.5v5h8v-5"/><rect x="7" y="13" width="10" height="7.5"/>',
+  'plus':'<path d="M12 5v14M5 12h14"/>',
+  'flag':'<path d="M5 21V4"/><path d="M5 4.5h11l-2 4 2 4H5"/>',
+  'star':'<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+  'arrow-left':'<path d="M19.5 12h-15M10 6.5 4.5 12l5.5 5.5"/>',
+  'hand':'<path d="M8.5 12V5a1.5 1.5 0 0 1 3 0v6"/><path d="M11.5 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14.5 10.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.7a6 6 0 0 1-4.6-2.2L3 15.5a1.5 1.5 0 0 1 2.3-1.9l3.2 2.9"/>',
+  'link':'<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+  'lock':'<rect x="4.5" y="10.5" width="15" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
+  'info':'<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6h.01"/>',
+  'phone':'<rect x="6.5" y="2.5" width="11" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  'sun':'<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/>',
+  'tree':'<path d="M12 21.5v-5"/><path d="M12 2.5 6 10h3l-4 6h14l-4-6h3z"/>',
+  'home':'<path d="m3.5 11 8.5-7 8.5 7"/><path d="M5.5 9.5v11h13v-11"/>',
+  'mail':'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+  'dot':'<circle cx="12" cy="12" r="5.5" fill="currentColor" stroke="none"/>',
+  'square':'<rect x="5.5" y="5.5" width="13" height="13" rx="2" fill="currentColor" stroke="none"/>',
+  'grid':'<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>',
+  'satellite':'<path d="m13 7 4-4 4 4-4 4z"/><path d="m3 17 4-4 4 4-4 4z"/><path d="m9.5 9.5 5 5"/><path d="M7 13l2.5-2.5M14.5 17 17 14.5"/><path d="M15.5 21a5.5 5.5 0 0 0 5.5-5.5"/>',
+  'link-off':'<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/><path d="m3 3 18 18"/>',
+  'wifi-off':'<path d="M2 8.5a15 15 0 0 1 4.5-2.8M10 5a15 15 0 0 1 12 3.5"/><path d="M5 12a10 10 0 0 1 4-2.3M14.5 9.9A10 10 0 0 1 19 12"/><path d="M8.5 15.5a5 5 0 0 1 7 0"/><path d="M12 19.5h.01"/><path d="m3 3 18 18"/>'
+};
+
+/* Pemetaan emoji/simbol → nama ikon. Kunci tanpa variation selector (FE0F). */
+var SGI_MAP = {
+  '⚠':'alert','✅':'check-circle','✓':'check','✔':'check','☑':'check','❌':'x-circle','✖':'x','⚡':'bolt',
+  '📍':'pin','📌':'pin','⬇':'download','📥':'download','⬆':'upload','📤':'upload','📐':'set-square','📏':'ruler',
+  '⏳':'hourglass','⌛':'hourglass','🗑':'trash','✏':'pencil','✎':'pencil','🖉':'pencil','🏔':'mountain','⛰':'mountain','🗻':'mountain','🌄':'mountain','🏞':'image',
+  '🎨':'palette','📈':'chart-line','📉':'chart-line','📊':'chart-bar','👁':'eye','🔍':'search','🔎':'search','⌕':'search','📋':'clipboard','📝':'clipboard',
+  '🖼':'image','⏸':'pause','⏹':'stop','🗂':'layers','↩':'undo','↶':'undo','↷':'redo','↪':'redo','⚙':'settings','🔧':'settings','🛠':'settings','🗺':'map','🧲':'magnet',
+  '🌊':'waves','〰':'waves','🖱':'pointer','👆':'hand','👉':'hand','📂':'folder-open','📁':'folder','🏷':'tag','🧭':'compass','✂':'scissors','🌍':'globe','🌏':'globe','🌎':'globe','🌐':'globe',
+  '🚫':'ban','⛔':'ban','🌧':'rain','☔':'rain','🕰':'history','⏱':'clock','⏰':'clock','🕒':'clock','📄':'file','📃':'file','📑':'file','📷':'camera','📸':'camera','🗄':'database','💽':'database',
+  '🗃':'archive','🗜':'archive','🛩':'plane','✈':'plane','🛰':'satellite','🏢':'building','🏠':'home','🏭':'factory','✍':'pen','🖋':'pen','🖊':'pen','🖨':'printer','🧊':'cube','🔓':'unlock','🔒':'lock','🔐':'lock',
+  '🚿':'droplet','💧':'droplet','💦':'droplet','💡':'bulb','🪣':'paint','🎯':'target','🔄':'refresh','🔃':'refresh','🔁':'refresh','📦':'package','🧩':'puzzle','⚖':'scale','📅':'calendar','📆':'calendar',
+  '💾':'save','✚':'plus','➕':'plus','⚑':'flag','🚩':'flag','★':'star','⭐':'star','ℹ':'info','📱':'phone','☀':'sun','🌳':'tree','🌲':'tree','🌿':'tree','🔗':'link','📧':'mail','✉':'mail',
+  '🟢':'dot:#1f9d55','🟠':'dot:#e8871e','🔴':'dot:#d64545','🟡':'dot:#e0b400','🔵':'dot:#2f7fd6','🟣':'dot:#8b5cf6','⚪':'dot:#c9cfcb','⚫':'dot:#2b2f2d',
+  '🟨':'square:#e0b400','🟩':'square:#1f9d55','🟥':'square:#d64545','🟦':'square:#2f7fd6','🟧':'square:#e8871e','⬛':'square:#2b2f2d','⬜':'square:#e9ece9','▦':'grid','🔲':'grid','🔳':'grid'
+};
+
+  SGI_MAP['⬅'] = 'arrow-left'; SGI_MAP['⌖'] = 'target'; SGI_MAP['✕'] = 'x';
+
+  function svg(name, cls){
+    var color = '';
+    var p = name.indexOf(':'); if (p > -1) { color = name.slice(p+1); name = name.slice(0,p); }
+    var body = SGI[name]; if (!body) return null;
+    var el = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    el.setAttribute('viewBox','0 0 24 24'); el.setAttribute('fill','none'); el.setAttribute('stroke','currentColor');
+    el.setAttribute('stroke-width','1.8'); el.setAttribute('stroke-linecap','round'); el.setAttribute('stroke-linejoin','round');
+    el.setAttribute('aria-hidden','true'); el.setAttribute('class','sgi sgi-'+name+(cls?' '+cls:''));
+    if (color) el.style.color = color;
+    el.innerHTML = body;
+    return el;
+  }
+  window.sgIcon = function(name){ var s = svg(name); return s ? s.outerHTML : ''; };
+
+  /* Regex emoji yang dipetakan (+ variation selector & spasi sesudahnya) */
+  var keys = Object.keys(SGI_MAP).sort(function(a,b){ return b.length - a.length; });
+  function esc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
+  var RX_SRC = '(' + keys.map(esc).join('|') + ')\\uFE0F?';
+  var RX_TEST = (function(){ var cs = {}; keys.forEach(function(k){ cs[Array.from(k)[0]] = 1; }); cs['\u2715'] = 1; cs['\u2726'] = 1; cs['\u2728'] = 1; cs['\u2601'] = 1;
+    return new RegExp('[' + Object.keys(cs).map(function(c){ return c.replace(/[\]\\^-]/g,'\\$&'); }).join('') + '\\u{1F300}-\\u{1FAFF}]', 'u'); })();
+  var RX_ALL = new RegExp(RX_SRC + '[ \\u00A0]?', 'g');
+  /* Emoji lain yang tidak dipetakan: dibuang dari teks UI */
+  var RX_OTHER = /[\u{1F300}-\u{1FAFF}\u2726\u2728\u2601]\uFE0F?[ \u00A0]?/gu;
+  function strip(s){ return s.replace(RX_ALL,'').replace(RX_OTHER,'').replace(/️/g,''); }
+  window.sgStripEmoji = strip;
+
+  var SKIP = 'script,style,textarea,input,select,option,svg,canvas,[contenteditable=""],[contenteditable="true"],.leaflet-marker-pane,.leaflet-tooltip-pane,.leaflet-overlay-pane,.sg-noicon';
+
+  function convertText(node){
+    var t = node.nodeValue;
+    if (!t || t.length > 4000) return;
+    var par = node.parentNode; if (!par || par.nodeType !== 1) return;
+    /* Tombol tutup "✕" → ikon x */
+    if (t.trim() === '✕' && par.childNodes.length === 1) {
+      if (par.closest && par.closest(SKIP)) return;
+      var x = svg('x','sgi-close'); par.replaceChild(x, node); return;
+    }
+    if (!RX_TEST.test(t) && !/[\u{1F300}-\u{1FAFF}]/u.test(t)) return;
+    if (par.closest && par.closest(SKIP)) return;
+    /* Teks asli tetap memakai node yang sama (penerjemah ID/EN melacak node ini); ikon disisipkan di sekitarnya */
+    if (t.replace(RX_ALL,'').replace(RX_OTHER,'') === t) return;
+    var parts = [], last = 0, m;
+    RX_ALL.lastIndex = 0;
+    while ((m = RX_ALL.exec(t))) {
+      var before = t.slice(last, m.index).replace(RX_OTHER,'');
+      if (before) parts.push(before);
+      var ic = svg(SGI_MAP[m[1]]);
+      if (ic) {
+        var after = t.slice(m.index + m[0].length), hasBefore = /\S/.test(t.slice(0, m.index));
+        if (/^\s*\S/.test(after) || (!hasBefore && par.lastChild !== node)) ic.classList.add('sgi-l');
+        else if (hasBefore) ic.classList.add('sgi-t');
+        parts.push(ic);
+      }
+      last = m.index + m[0].length;
+    }
+    var rest = t.slice(last).replace(RX_OTHER,'');
+    if (rest) parts.push(rest);
+    /* node asli = potongan teks terpanjang */
+    var keep = -1, best = -1;
+    parts.forEach(function(p, i){ if (typeof p === 'string' && p.trim().length > best) { best = p.trim().length; keep = i; } });
+    if (keep < 0) {
+      parts.forEach(function(p){ par.insertBefore(p, node); });
+      par.removeChild(node); return;
+    }
+    var afterRef = node.nextSibling;
+    parts.forEach(function(p, i){
+      if (i === keep) return;
+      var el = typeof p === 'string' ? document.createTextNode(p) : p;
+      if (i < keep) par.insertBefore(el, node); else par.insertBefore(el, afterRef);
+    });
+    if (node.data !== parts[keep]) node.data = parts[keep];
+  }
+  var ATTRS = ['title','placeholder','aria-label','data-tip'];
+  function fixAttrs(el){
+    for (var i=0;i<ATTRS.length;i++){
+      var v = el.getAttribute && el.getAttribute(ATTRS[i]);
+      if (v && (RX_TEST.test(v) || /[\u{1F300}-\u{1FAFF}]/u.test(v))) el.setAttribute(ATTRS[i], strip(v).trim());
+    }
+    if (el.tagName === 'OPTION' || el.tagName === 'OPTGROUP') {
+      var lab = el.tagName === 'OPTION' ? el.text : el.label;
+      if (lab && (RX_TEST.test(lab) || /[\u{1F300}-\u{1FAFF}]/u.test(lab))) {
+        if (el.tagName === 'OPTION') el.text = strip(lab).trim(); else el.label = strip(lab).trim();
+      }
+    }
+  }
+  function scan(root){
+    if (!root) return;
+    if (root.nodeType === 3) { convertText(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 11) return;
+    if (root.nodeType === 1) {
+      if (root.closest && root.closest('.leaflet-marker-pane,.leaflet-tooltip-pane,.leaflet-overlay-pane,svg,canvas')) return;
+      fixAttrs(root);
+    }
+    if (root.firstElementChild || root.nodeType === 11) {
+      var els = root.querySelectorAll('[title],[placeholder],[aria-label],[data-tip],option,optgroup');
+      for (var i=0;i<els.length;i++) fixAttrs(els[i]);
+    }
+    var tc = root.textContent; if (!tc || !RX_TEST.test(tc)) return;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), list = [], n;
+    while ((n = w.nextNode())) { var v = n.nodeValue; if (v && (v.indexOf('✕')>-1 || RX_TEST.test(v) || /[\u{1F300}-\u{1FAFF}]/u.test(v))) list.push(n); }
+    for (var j=0;j<list.length;j++) convertText(list[j]);
+  }
+  window.sgIconScan = scan;
+  function start(){
+    scan(document.body);
+    var mo = new MutationObserver(function(muts){
+      var seen = [];
+      for (var i=0;i<muts.length;i++){
+        var mu = muts[i];
+        if (mu.type === 'childList') { var an = mu.addedNodes; if (!an.length) continue; if (an.length > 12) { if (seen.indexOf(mu.target) < 0) { seen.push(mu.target); scan(mu.target); } } else for (var k=0;k<an.length;k++) scan(an[k]); }
+        else if (mu.type === 'characterData') convertText(mu.target);
+        else if (mu.type === 'attributes') fixAttrs(mu.target);
+      }
+    });
+    window.__sgIconMO = mo;
+    mo.observe(document.body, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:ATTRS });
+  }
+
+  /* Dialog bawaan browser: tanpa emoji */
+  ['alert','confirm','prompt'].forEach(function(fn){
+    var o = window[fn]; if (typeof o !== 'function') return;
+    window[fn] = function(msg){ var a = [].slice.call(arguments); if (typeof msg === 'string') a[0] = strip(msg); return o.apply(window, a); };
+  });
+
+  /* ── Notifikasi (pengganti toast): ikon per jenis, maks 4 tumpuk, tanpa duplikat, error bisa ditutup ── */
+  var TICON = { ok:'check-circle', err:'x-circle', warn:'alert', info:'info' };
+  function notify(msg, type, ms){
+    var c = document.getElementById('sg-toast'); if (!c) return;
+    type = (type==='err'||type==='warn'||type==='ok') ? type : (type==='info'?'info':'ok');
+    msg = String(msg == null ? '' : msg);
+    try { if (typeof window.sgTr === 'function') msg = window.sgTr(msg); } catch(e){}
+    var lead = msg.trim().charAt(0) + (msg.trim().charAt(1)||'');
+    if (/^(⚠|❌|✖)/.test(msg.trim()) && type === 'ok') type = 'warn';
+    var text = strip(msg).replace(/^[\s✓✔✕·—-]+/,'').trim();
+    if (!text) return;
+    var dup = [].slice.call(c.children).filter(function(e){ return e.__txt === text; })[0];
+    if (dup) { clearTimeout(dup.__tm); dup.__tm = setTimeout(close.bind(null,dup), dup.__ms); dup.classList.remove('sgt-bump'); void dup.offsetWidth; dup.classList.add('sgt-bump'); return; }
+    while (c.children.length >= 4) c.removeChild(c.firstChild);
+    var el = document.createElement('div');
+    el.className = 'sg-t sgt-' + type + (type==='err'?' err':type==='warn'?' warn':type==='ok'?' ok':'');
+    el.setAttribute('role', type==='err' ? 'alert' : 'status');
+    var ic = svg(TICON[type]); if (ic) el.appendChild(ic);
+    var sp = document.createElement('span'); sp.textContent = text; el.appendChild(sp);
+    el.__txt = text;
+    el.__ms = ms || (type==='err' ? 7000 : type==='warn' ? 5000 : Math.min(6000, 2600 + text.length*25));
+    if (type === 'err' || type === 'warn') {
+      var b = document.createElement('button'); b.type='button'; b.className='sgt-x'; b.setAttribute('aria-label','Tutup'); b.appendChild(svg('x'));
+      b.onclick = function(){ close(el); }; el.appendChild(b);
+    }
+    el.addEventListener('mouseenter', function(){ clearTimeout(el.__tm); });
+    el.addEventListener('mouseleave', function(){ el.__tm = setTimeout(close.bind(null,el), 2000); });
+    c.appendChild(el);
+    el.__tm = setTimeout(close.bind(null,el), el.__ms);
+  }
+  function close(el){ if (!el.parentNode) return; el.classList.add('sgt-out'); setTimeout(function(){ if (el.parentNode) el.parentNode.removeChild(el); }, 180); }
+  window.sgNotify = notify;
+  window.toast = function(msg, type){ notify(msg, type); };
+
+  /* ── Status online / offline ── */
+  function netState(){
+    var off = navigator.onLine === false;
+    document.documentElement.classList.toggle('sg-offline', off);
+    var b = document.getElementById('sg-net');
+    if (!b) {
+      var bar = document.getElementById('sg-bar'); if (!bar) return;
+      b = document.createElement('span'); b.id = 'sg-net'; b.appendChild(svg('wifi-off'));
+      var s = document.createElement('span'); s.textContent = 'Offline'; b.appendChild(s);
+      b.title = 'Tidak ada internet. Peta dasar & layanan online tidak tersedia; data, analisis, dan simpan ke file tetap berjalan.';
+      var as = document.getElementById('sg-as'); if (as && as.parentNode) as.parentNode.insertBefore(b, as.nextSibling); else bar.appendChild(b);
+    }
+    b.hidden = !off;
+  }
+  window.addEventListener('online', function(){ netState(); notify('Koneksi internet kembali','ok'); });
+  window.addEventListener('offline', function(){ netState(); notify('Offline: peta dasar online tidak tersedia, data proyek tetap aman','warn',6000); });
+
+  /* ── Minta penyimpanan permanen (agar browser tidak menghapus autosave saat ruang menipis) ── */
+  function askPersist(){
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(function(p){ if (!p) navigator.storage.persist(); }); } catch(e){}
+  }
+
+  /* ── Cadangan berkala: 5 snapshot terakhir di IndexedDB (selain autosave 1-slot) ── */
+  var BK_DB = 'sandgis-backup', BK_ST = 'snap', BK_MAX = 5, BK_EVERY = 10*60*1000, lastBkJson = null;
+  function bkOpen(){
+    return new Promise(function(res, rej){
+      if (!window.indexedDB) return rej(new Error('IndexedDB tidak tersedia'));
+      var r; try { r = indexedDB.open(BK_DB, 1); } catch(e){ return rej(e); }
+      r.onupgradeneeded = function(){ try { r.result.createObjectStore(BK_ST, { keyPath:'id', autoIncrement:true }); } catch(e){} };
+      r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ rej(r.error); };
+    });
+  }
+  function bkAll(){
+    return bkOpen().then(function(db){ return new Promise(function(res){
+      var out = [], q = db.transaction(BK_ST,'readonly').objectStore(BK_ST).openCursor();
+      q.onsuccess = function(){ var c = q.result; if (c) { out.push(c.value); c.continue(); } else { db.close(); res(out); } };
+      q.onerror = function(){ db.close(); res(out); };
+    }); }).catch(function(){ return []; });
+  }
+  function count(st){
+    function c(s){ return !s?0:((s.markers||[]).length+(s.rivers||[]).length+(s.lines||[]).length+(s.polygons||[]).length+(s.shpLayers||[]).length+(s.imgOverlays||[]).length); }
+    var n = c(st); ((st && st.maps) || []).forEach(function(m){ n += c(m && m.state); }); return n;
+  }
+  function bkSnap(reason){
+    if (typeof window.sgSerializeProject !== 'function') return Promise.resolve();
+    var r; try { r = window.sgSerializeProject(); } catch(e){ return Promise.resolve(); }
+    var n = count(r.state); if (!n || r.json === lastBkJson) return Promise.resolve();
+    if (r.json.length > 60*1024*1024) return Promise.resolve();      // > 60 MB: lewati, terlalu berat untuk cadangan berkala
+    return bkOpen().then(function(db){ return new Promise(function(res){
+      var tx = db.transaction(BK_ST,'readwrite'), st = tx.objectStore(BK_ST);
+      st.add({ savedAt:Date.now(), name:(r.state.projectName||''), count:n, size:r.json.length, reason:reason||'berkala', json:r.json });
+      var keysReq = st.getAllKeys ? st.getAllKeys() : null;
+      if (keysReq) keysReq.onsuccess = function(){ var ks = keysReq.result || []; for (var i=0;i<ks.length-BK_MAX;i++) st.delete(ks[i]); };
+      tx.oncomplete = function(){ db.close(); lastBkJson = r.json; res(); };
+      tx.onerror = tx.onabort = function(){ db.close(); res(); };
+    }); }).catch(function(){});
+  }
+  window.sgBackupNow = function(){ lastBkJson = null; return bkSnap('manual').then(function(){ notify('Cadangan dibuat','ok'); }); };
+  setInterval(function(){ if (!document.hidden) bkSnap('berkala'); }, BK_EVERY);
+
+  function fmtSize(b){ return b > 1048576 ? (b/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(b/1024))+' KB'; }
+  function modal(title, bodyEl, foot){
+    var ov = document.createElement('div'); ov.className = 'sg6-ov';
+    var box = document.createElement('div'); box.className = 'sg6-dlg'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+    var h = document.createElement('div'); h.className = 'sg6-h';
+    var ht = document.createElement('b'); ht.textContent = title; h.appendChild(ht);
+    var x = document.createElement('button'); x.type='button'; x.className='sg6-x'; x.setAttribute('aria-label','Tutup'); x.appendChild(svg('x')); h.appendChild(x);
+    box.appendChild(h); box.appendChild(bodyEl);
+    if (foot) box.appendChild(foot);
+    ov.appendChild(box); document.body.appendChild(ov);
+    function shut(){ document.removeEventListener('keydown', key); if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    function key(e){ if (e.key === 'Escape') shut(); }
+    x.onclick = shut; ov.addEventListener('mousedown', function(e){ if (e.target === ov) shut(); });
+    document.addEventListener('keydown', key);
+    return shut;
+  }
+  window.sgBackupOpen = function(){
+    bkAll().then(function(list){
+      list.sort(function(a,b){ return b.savedAt - a.savedAt; });
+      var body = document.createElement('div'); body.className = 'sg6-b';
+      var p = document.createElement('p'); p.className = 'sg6-note';
+      p.textContent = 'Aplikasi menyimpan salinan project setiap 10 menit (5 terakhir) di browser ini, terpisah dari autosave. Pilih salah satu untuk memulihkan. Peta yang sedang terbuka akan diganti, jadi simpan dulu bila perlu.';
+      body.appendChild(p);
+      var tb = document.createElement('div'); tb.className = 'sg6-list';
+      if (!list.length) { var e = document.createElement('div'); e.className='sg6-empty'; e.textContent = 'Belum ada cadangan. Cadangan pertama dibuat 10 menit setelah ada data, atau klik "Buat cadangan sekarang".'; tb.appendChild(e); }
+      var shut;
+      list.forEach(function(r){
+        var row = document.createElement('div'); row.className = 'sg6-row';
+        var info = document.createElement('div');
+        var a = document.createElement('b'); a.textContent = new Date(r.savedAt).toLocaleString('id-ID');
+        var s = document.createElement('small'); s.textContent = (r.name ? r.name + ' · ' : '') + r.count + ' objek · ' + fmtSize(r.size||0) + (r.reason==='manual'?' · manual':'');
+        info.appendChild(a); info.appendChild(s);
+        var dl = document.createElement('button'); dl.type='button'; dl.className='sg6-btn'; dl.title='Unduh sebagai file .sandgis'; dl.appendChild(svg('download'));
+        dl.onclick = function(){ var bl = new Blob([r.json],{type:'application/json'}), u = URL.createObjectURL(bl), l = document.createElement('a'); l.href=u; l.download='cadangan-'+new Date(r.savedAt).toISOString().slice(0,16).replace(/[:T]/g,'-')+'.sandgis'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 2000); };
+        var go = document.createElement('button'); go.type='button'; go.className='sg6-btn sg6-pri'; go.textContent='Pulihkan';
+        go.onclick = function(){
+          if (!confirm('Ganti peta yang sedang terbuka dengan cadangan ' + new Date(r.savedAt).toLocaleString('id-ID') + '?')) return;
+          bkSnap('sebelum pulihkan').then(function(){
+            try { window._applyProjectState(JSON.parse(r.json)); shut && shut(); notify('Cadangan dipulihkan','ok'); }
+            catch(err){ notify('Gagal memulihkan cadangan: ' + err.message, 'err'); }
+          });
+        };
+        row.appendChild(info); row.appendChild(dl); row.appendChild(go); tb.appendChild(row);
+      });
+      body.appendChild(tb);
+      var foot = document.createElement('div'); foot.className = 'sg6-f';
+      var now = document.createElement('button'); now.type='button'; now.className='sg6-btn'; now.textContent='Buat cadangan sekarang';
+      now.onclick = function(){ window.sgBackupNow().then(function(){ shut(); window.sgBackupOpen(); }); };
+      foot.appendChild(now);
+      shut = modal('Riwayat cadangan', body, foot);
+    });
+  };
+
+  /* ── Diagnostik ── */
+  window.sgDiagOpen = function(){
+    var body = document.createElement('div'); body.className = 'sg6-b';
+    var tbl = document.createElement('div'); tbl.className = 'sg6-kv'; body.appendChild(tbl);
+    function kv(k, v, cls){ var a = document.createElement('span'); a.textContent = k; var b = document.createElement('b'); b.textContent = v; if (cls) b.className = cls; tbl.appendChild(a); tbl.appendChild(b); return b; }
+    kv('Versi aplikasi', window.SG_VERSION || '-');
+    kv('Koneksi', navigator.onLine === false ? 'Offline' : 'Online');
+    kv('Mode offline (service worker)', navigator.serviceWorker && navigator.serviceWorker.controller ? 'Aktif' : 'Belum aktif');
+    var miss = window.__sgMissingLibs || [];
+    kv('Pustaka', miss.length ? ('Tidak termuat: ' + miss.join(', ')) : 'Semua termuat', miss.length ? 'bad' : 'good');
+    kv('Penyimpanan browser', window.__sgStorageBlocked ? 'Diblokir (memakai memori sementara)' : 'Normal', window.__sgStorageBlocked ? 'bad' : '');
+    var stEl = kv('Ruang terpakai', '…'), pEl = kv('Penyimpanan permanen', '…');
+    try { navigator.storage.estimate().then(function(e){ stEl.textContent = fmtSize(e.usage||0) + ' dari ' + fmtSize(e.quota||0); }); } catch(e){ stEl.textContent='-'; }
+    try { navigator.storage.persisted().then(function(p){ pEl.textContent = p ? 'Ya' : 'Tidak (browser dapat menghapus data bila ruang penuh)'; pEl.className = p ? 'good' : ''; }); } catch(e){ pEl.textContent='-'; }
+    var log = window.__sgErrLog || [];
+    kv('Error tercatat (sesi ini)', String(log.length), log.length ? 'bad' : 'good');
+    if (log.length) {
+      var pre = document.createElement('div'); pre.className = 'sg6-log';
+      log.slice(-12).reverse().forEach(function(l){ var d = document.createElement('div'); d.textContent = l.t.slice(11,19) + '  ' + l.msg + (l.src ? '  (' + l.src + ')' : ''); pre.appendChild(d); });
+      body.appendChild(pre);
+    }
+    var foot = document.createElement('div'); foot.className = 'sg6-f';
+    var dl = document.createElement('button'); dl.type='button'; dl.className='sg6-btn'; dl.textContent='Unduh laporan diagnostik';
+    dl.onclick = function(){
+      var rep = { versi:window.SG_VERSION, waktu:new Date().toISOString(), ua:navigator.userAgent, online:navigator.onLine, layar:screen.width+'x'+screen.height+' @'+devicePixelRatio,
+        swAktif:!!(navigator.serviceWorker && navigator.serviceWorker.controller), pustakaHilang:miss, errors:log };
+      var bl = new Blob([JSON.stringify(rep,null,2)],{type:'application/json'}), u = URL.createObjectURL(bl), l = document.createElement('a');
+      l.href=u; l.download='sandgis-diagnostik-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 2000);
+    };
+    var upd = document.createElement('button'); upd.type='button'; upd.className='sg6-btn'; upd.textContent='Cek pembaruan';
+    upd.onclick = function(){
+      if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) { notify('Pembaruan otomatis tidak tersedia di mode ini','warn'); return; }
+      navigator.serviceWorker.getRegistration().then(function(r){ if (!r) { notify('Service worker belum aktif','warn'); return; } return r.update().then(function(){ notify(r.installing||r.waiting ? 'Versi baru sedang diunduh. Tutup lalu buka lagi aplikasi.' : 'Aplikasi sudah versi terbaru','ok'); }); })
+        .catch(function(){ notify('Tidak bisa memeriksa pembaruan (offline?)','warn'); });
+    };
+    foot.appendChild(upd); foot.appendChild(dl);
+    modal('Diagnostik sistem', body, foot);
+  };
+
+  /* ── Tombol baru di ribbon: Proyek → Riwayat cadangan; Setting → Sistem ── */
+  function ribbonItem(label, icon, fn, title){
+    var d = document.createElement('div'); d.className = 'sg-item'; d.setAttribute('role','button'); d.tabIndex = 0; d.title = title || label;
+    var ic = document.createElement('span'); ic.className = 'sg-ico'; ic.appendChild(svg(icon)); d.appendChild(ic);
+    var lb = document.createElement('span'); lb.className = 'rg-lb'; lb.textContent = label; d.appendChild(lb);
+    d.addEventListener('click', fn);
+    d.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });
+    return d;
+  }
+  function ribbonGroup(tab, name, items){
+    var p = document.querySelector('#rg-ribbon .rg-panel[data-t="'+tab+'"]'); if (!p) return;
+    var g = document.createElement('div'); g.className = 'rg-g';
+    var gi = document.createElement('div'); gi.className = 'rg-gi'; items.forEach(function(i){ gi.appendChild(i); });
+    var gn = document.createElement('div'); gn.className = 'rg-gn'; gn.textContent = name;
+    g.appendChild(gi); g.appendChild(gn); p.appendChild(g);
+  }
+  function addRibbon(){
+    ribbonGroup('proyek', 'Pemulihan', [ ribbonItem('Riwayat Cadangan', 'history', window.sgBackupOpen, 'Pulihkan salinan project 10 menit-an (5 terakhir)') ]);
+    ribbonGroup('setting', 'Sistem', [
+      ribbonItem('Diagnostik', 'info', window.sgDiagOpen, 'Status pustaka, penyimpanan, mode offline, dan catatan error'),
+      ribbonItem('Cek Pembaruan', 'refresh', function(){ window.sgDiagOpen(); }, 'Periksa versi terbaru aplikasi')
+    ]);
+  }
+
+  /* ── Peringatan saat menutup tab bila perubahan belum tersimpan di mana pun ── */
+  window.addEventListener('beforeunload', function(e){
+    var as = document.getElementById('sg-as'), st = as && as.getAttribute('data-st');
+    if (st === 'saving' || st === 'error' || (st === 'off' && window.__sgDirtyOff)) { e.preventDefault(); e.returnValue = ''; return ''; }
+  });
+  document.addEventListener('change', function(){ window.__sgDirtyOff = true; }, true);
+
+  function boot(){
+    try { start(); } catch(e){ console.warn('[v6 ikon]', e); }
+    try { addRibbon(); } catch(e){ console.warn('[v6 ribbon]', e); }
+    try { netState(); } catch(e){}
+    setTimeout(askPersist, 4000);
+    document.documentElement.classList.add('sg-v6');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script>
 </body>
 </html>

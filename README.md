@@ -1,4 +1,30 @@
-# Sand GIS (PWA)
+# Sand GIS (PWA) — v6
+
+## Yang baru di v6 (2026-12-04)
+**Tampilan profesional**
+- Satu set ikon garis (monokrom, ±80 ikon) menggantikan emoji di seluruh tombol, judul panel, pesan, dan popup. Teks di peta, Layout, dan file ekspor tidak diubah.
+- Ribbon: ikon lebih besar (22 px) tanpa chip warna-warni; warna aksen hijau hanya saat disorot/aktif. Tombol hapus memakai ikon merah, teks normal.
+- Warna "neon" lama (biru muda, ungu, pink, kuning) di panel diseragamkan ke palet aplikasi. Warna data (jenis titik, layer, legenda) tidak disentuh.
+- Notifikasi baru: ikon per jenis (berhasil/peringatan/gagal), maksimal 4 bertumpuk, pesan sama tidak diulang, pesan gagal bisa ditutup dan tampil lebih lama.
+- Fokus keyboard terlihat jelas, tombol nonaktif seragam, scrollbar tipis, layar pembuka lebih cepat (0,7 dtk).
+
+**Stabilitas**
+- Offline penuh: service worker kini ikut menyimpan semua pustaka CDN (Leaflet, SHP, Excel, 3D, dll.). Setelah sekali dibuka online, aplikasi bisa dibuka dan dipakai tanpa internet.
+- Perbaikan service worker: halaman dengan parameter (`?survey=1`, `?shared=1`) kini tetap terbuka saat offline; cadangan fallback halaman sebelumnya tidak pernah dipakai (bug).
+- Catatan error: semua error dicatat (50 terakhir) dan dijelaskan dengan bahasa jelas, tanpa membanjiri layar. Pustaka yang gagal dimuat dikenali dan disebut namanya.
+- Bila pustaka peta gagal dimuat (pertama kali dibuka tanpa internet) tampil layar pemulihan dengan tombol Muat ulang, bukan aplikasi kosong.
+- localStorage aman: tidak crash bila diblokir browser; peringatan sekali bila penyimpanan penuh.
+- Browser diminta menyimpan data secara permanen (agar autosave tidak dihapus saat ruang disk menipis).
+- **Riwayat Cadangan** (Proyek → Pemulihan): salinan project otomatis tiap 10 menit, 5 terakhir, terpisah dari autosave. Bisa dipulihkan atau diunduh sebagai `.sandgis`.
+- **Diagnostik** (Setting → Sistem): versi, status offline, pustaka, ruang penyimpanan, catatan error, unduh laporan, cek pembaruan.
+- Indikator **Offline** di bar atas.
+- Peringatan saat menutup tab bila autosave sedang menyimpan atau gagal.
+
+Kode v6 ada di tiga blok terpisah di `index.html`: `sg-v6-guard` (paling awal di `<head>`), `sg-v6-pro` (CSS) dan `sg-v6-ui` (paling akhir). Fitur lama tidak diubah.
+Setelah deploy: buka aplikasi sekali saat online agar service worker v6 mengunduh pustaka, lalu tutup dan buka lagi.
+
+---
+
 
 Aplikasi web satu-file. Folder ini siap di-upload ke GitHub dan dipublikasikan lewat **GitHub Pages**.
 
