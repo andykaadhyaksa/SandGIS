@@ -1,4 +1,18 @@
-# Sand GIS (PWA) — v6
+# Sand GIS (PWA) — v6.2
+
+## v6.2 (2026-12-05): perbaikan dialog Profil & Penampang Sungai
+- Dialog Profil elevasi / Penampang melintang tampil rusak (grafik profil hilang, keterangan melebar ke samping, penampang terlalu besar, tombol bawah bertumpuk). Penyebab: nama kelas dialog (.sgp-b, .sgp-f, .sgp-h, .sgp-t, .sgp-note, .sgp-in) sama dengan gaya tombol/form popup lain, sehingga badan dialog ikut bergaya tombol setinggi 34 px. Gaya dialog kini dikunci di bawah #sgp-modal. Perhitungan tidak berubah.
+
+## Yang baru di v6.1 (2026-12-05): ekspor Segmentasi Sungai ke RiverLoad
+- Panel **Segmentasi Sungai** punya kartu baru **Ekspor ke RiverLoad** (muncul setelah Hitung Segmentasi). Tombol **Simpan file .riverseg** menyimpan satu file JSON berisi:
+  - garis tengah hulu→hilir (lng, lat, jarak dari hulu, elevasi DEM),
+  - segmen (jarak dari–sampai, panjang, elevasi ujung, kemiringan dari profil DEM yang dihaluskan),
+  - penampang melintang DEM tiap segmen (di tengah segmen; offset dari as, + = kanan menghadap hilir; elevasi; thalweg),
+  - titik/marker dalam jarak tertentu dari as sungai (jarak dari hulu, tepi kiri/kanan menghadap hilir, jarak dari as).
+- Penomoran segmen di file selalu dari hulu, apa pun arah tampilan di panel.
+- Tanpa DEM file tetap bisa dibuat (garis tengah, segmen, titik), hanya tanpa penampang dan elevasi.
+- Catatan: DEM hanya merekam permukaan di atas air saat perekaman. Dasar sungai di bawah muka air diestimasi di RiverLoad (Manning), bukan oleh SandGIS.
+- Kode baru: blok `sg-v61-riverseg` di akhir `index.html` dan satu baris `window.__sgpApi` di blok Profil & Penampang. Fitur lama tidak diubah.
 
 ## Yang baru di v6 (2026-12-04)
 **Tampilan profesional**
@@ -176,3 +190,8 @@ Layout baru kini memakai tampilan peta yang sedang dilihat saat tombol + ditekan
 
 ### Anti "Aw, Snap! Out of Memory" di Layout (v5-20261124b)
 Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digambar dengan Canvas (bukan ribuan node SVG), dan area-klik garis tidak lagi diduplikasi di Layout.
+
+
+## v6.3 (5 Desember 2026)
+- Segmentasi Sungai: hasil, titik hulu/hilir dan pengaturan tetap ada saat pindah menu; setelah halaman dimuat ulang, segmentasi terakhir dipulihkan saat panel dibuka (tombol Reset untuk mulai dari awal).
+- Saat memilih hulu/hilir, klik pada titik/marker atau fitur lain dipakai sebagai lokasi hulu/hilir (tidak membuka popup atau aksi titik).

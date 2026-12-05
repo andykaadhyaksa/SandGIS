@@ -39799,7 +39799,15 @@ var CSS='#sgp-modal{position:fixed;z-index:10040;display:none;flex-direction:col
  +'.sgp-warn{font-size:11px;line-height:1.5;padding:7px 9px;border-radius:6px;background:rgba(245,166,35,.14);border:1px solid rgba(245,166,35,.45);margin:6px 0}'
  +'.sgp-t{width:100%;border-collapse:collapse;font-size:11px;margin-top:6px}.sgp-t th{position:sticky;top:0;background:var(--card2);color:var(--mute);padding:5px 6px;text-align:right;border-bottom:1px solid var(--brd);font-size:10px}.sgp-t td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--brd2)}.sgp-t tr[data-seg]{cursor:pointer}.sgp-t tr[data-seg]:hover td{background:var(--sg3)}'
  +'.sgp-t th:first-child,.sgp-t td:first-child{text-align:center;font-weight:700;color:var(--sg)}'
- +'.sgp-f{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--brd);flex-shrink:0}';
+ +'.sgp-f{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--brd);flex-shrink:0}'
+ /* v6.2: nama kelas .sgp-b/.sgp-f/.sgp-h/.sgp-t/.sgp-note/.sgp-in juga dipakai popup lain (gaya tombol/form global). Kunci gaya dialog ini. */
+ +'#sgp-modal .sgp-h{padding:9px 12px;margin:0}'
+ +'#sgp-modal .sgp-b{display:block;height:auto;flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px;border:0;border-radius:0!important;background:none;color:var(--txt);font:400 12px var(--ui);cursor:auto;white-space:normal;gap:0;transition:none}'
+ +'#sgp-modal .sgp-b:hover{background:none;border-color:transparent;filter:none}'
+ +'#sgp-modal .sgp-f{flex-direction:row;flex-wrap:wrap;gap:6px;font:400 12px var(--ui);letter-spacing:0;text-transform:none;color:var(--txt)}#sgp-modal .sgp-f .sgp-btn{flex:0 0 auto;width:auto}'
+ +'#sgp-modal .sgp-t{font:400 11px var(--ui);overflow-wrap:normal}'
+ +'#sgp-modal .sgp-note{padding:0;margin:6px 0;border-radius:0;background:none;color:var(--mute);font:400 10.5px/1.5 var(--ui)}'
+ +'#sgp-modal .sgp-in{width:74px;height:auto;padding:5px 7px;border-radius:6px;font:400 12px var(--ui);box-shadow:none}#sgp-modal .sgp-sel{height:auto}';
 function build(){ if(G.built) return; G.built=true;
   var st=document.createElement('style'); st.id='sgp-css'; st.textContent=CSS; document.head.appendChild(st);
   var m=document.createElement('div'); m.id='sgp-modal'; m.setAttribute('role','dialog'); m.setAttribute('aria-label','Profil dan penampang sungai');
@@ -39955,6 +39963,7 @@ window.sgpOpenBoundary=function(props){ if(!lastData()||!PI()){ return; } if(!al
 window.sgpClose=close;
 window.sgpOnResult=function(){ window.sgpRefreshCard(); var m=$('sgp-modal'); if(m&&m.classList.contains('on')){ G.pos=(G.pos==='custom')?'mid':G.pos; render(); } };
 window.sgpOnClear=function(){ close(); window.sgpRefreshCard(); };
+window.__sgpApi={PI:PI,SEGS:SEGS,handles:handles,allSources:allSources,computeProfile:computeProfile,segStats:segStats,zAt:zAt,sectionAt:sectionAt,thalweg:thalweg,G:G}; /* v6.1: dipakai ekspor .riverseg */
 window.__sgp=G;
 
 /* membungkus fungsi segmentasi yang ada */
@@ -40557,6 +40566,294 @@ var SGI_MAP = {
     document.documentElement.classList.add('sg-v6');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script>
+<script id="sg-v61-riverseg">
+/* ═══ SandGIS v6.1 — Ekspor hasil Segmentasi Sungai ke RiverLoad (.riverseg) ═══
+   Satu berkas JSON berisi: garis tengah hulu→hilir (lng, lat, jarak, elevasi DEM),
+   segmen (jarak, panjang, kemiringan dari profil DEM), penampang melintang DEM tiap segmen
+   (offset dari as, elevasi), dan titik/outfall di sekitar sungai (jarak dari hulu, tepi kiri/kanan).
+   Dasar sungai di bawah muka air TIDAK terekam DEM; RiverLoad mengestimasinya (Manning). */
+(function(){
+  'use strict';
+  var VER = 'SandGIS v6.3';
+  function $(id){ return document.getElementById(id); }
+  function ic(n){ try{ return window.sgIcon ? sgIcon(n) : ''; }catch(e){ return ''; } }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function num(v, d){ if(v == null || !isFinite(v)) return '—'; return Number(v).toLocaleString('id-ID', { minimumFractionDigits:d, maximumFractionDigits:d }); }
+  function r(v, d){ if(v == null || !isFinite(v)) return null; var p = Math.pow(10, d); return Math.round(v * p) / p; }
+  function tst(m, t){ try{ toast(m, t); }catch(e){} }
+  function api(){ return window.__sgpApi || null; }
+  function data(){ try{ return _sgtLastData; }catch(e){ return null; } }
+  function has(){ var d = data(); return !!(d && d.centerline && d.centerline.coordinates && d.centerline.coordinates.length > 1 && api() && api().PI()); }
+  var OPT = { width:null, maxOff:300 };
+
+  function riverName(){
+    try{
+      var f = _sgtFeature; if(!f) return 'Sungai';
+      var p = f.properties || {}, nm = p.NAMOBJ || p.NAMA || p.nama || p.Name || p.name || p.NAME || p.REMARK;
+      if(nm && String(nm).trim()) return String(nm).trim();
+      var l = (_shpLayers || []).find(function(x){ return x.features && x.features.indexOf(f) > -1; });
+      return l && l.name ? l.name : 'Sungai';
+    }catch(e){ return 'Sungai'; }
+  }
+
+  /* titik (marker) → jarak sepanjang garis tengah + offset bertanda (+ kanan, menghadap hilir) */
+  function projectPoints(pi, maxOff){
+    var out = [], cl = pi.P, lat0 = 0; cl.forEach(function(c){ lat0 += c[1]; }); lat0 /= cl.length;
+    var kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110574, cum = [0];
+    for(var i = 1; i < cl.length; i++){ var dx = (cl[i][0] - cl[i-1][0]) * kx, dy = (cl[i][1] - cl[i-1][1]) * ky; cum.push(cum[i-1] + Math.sqrt(dx*dx + dy*dy)); }
+    var plen = cum[cum.length - 1] || 1;
+    (typeof _markers !== 'undefined' ? _markers : []).forEach(function(m){
+      if(m.hidden) return;
+      var lng = parseFloat(m.lng), lat = parseFloat(m.lat); if(!isFinite(lng) || !isFinite(lat)) return;
+      var px = lng * kx, py = lat * ky, best = null;
+      for(var j = 0; j < cl.length - 1; j++){
+        var ax = cl[j][0] * kx, ay = cl[j][1] * ky, bx = cl[j+1][0] * kx, by = cl[j+1][1] * ky, vx = bx - ax, vy = by - ay, l2 = vx*vx + vy*vy;
+        if(!l2) continue;
+        var t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2)), qx = ax + t * vx, qy = ay + t * vy, d2 = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+        if(!best || d2 < best.d2){ var l = Math.sqrt(l2); best = { d2:d2, along:cum[j] + t * l, cross:(vx * (py - qy) - vy * (px - qx)) / l }; }
+      }
+      if(!best) return;
+      var dist = Math.sqrt(best.d2); if(dist > maxOff) return;
+      var ch = best.along / plen * pi.total, side = best.cross > 0 ? 'L' : 'R';
+      out.push({ name:String(m.name || m.type || 'Titik'), type:m.type || '', lng:r(lng, 7), lat:r(lat, 7), chainage_m:r(ch, 1), offset_m:r(side === 'L' ? -dist : dist, 1), side:side, note:m.note || '' });
+    });
+    out.sort(function(a, b){ return a.chainage_m - b.chainage_m; });
+    return out;
+  }
+
+  function downsample(x, z, maxN){
+    if(x.length <= maxN) return { x:x.slice(), z:z.slice() };
+    var ox = [], oz = [], n = maxN - 1;
+    for(var i = 0; i <= n; i++){ var f = i * (x.length - 1) / n, a = Math.floor(f), b = Math.min(x.length - 1, a + 1), t = f - a; ox.push(x[a] + (x[b] - x[a]) * t); oz.push(z[a] + (z[b] - z[a]) * t); }
+    return { x:ox, z:oz };
+  }
+
+  function build(){
+    var A = api(), d = data(), pi = A.PI(), meta = d.meta || {};
+    var segs = A.SEGS().slice().sort(function(a, b){ return a.g0 - b.g0; });
+    var hs = A.handles(), dem = hs.length > 0, P = dem ? A.computeProfile() : null, okP = !!(P && P.valid >= 2), st = okP ? A.segStats(P, segs) : null;
+    var width = OPT.width || 200;
+    // garis tengah (sampel seragam)
+    var ds = Math.min(25, Math.max(2, pi.total / 800)), n = Math.max(2, Math.ceil(pi.total / ds) + 1), cl = [];
+    for(var k = 0; k < n; k++){
+      var ch = Math.min(pi.total, k * pi.total / (n - 1)), sp = _sgtPathSample(pi.P, pi.cum, ch);
+      cl.push([r(sp.pt[0], 7), r(sp.pt[1], 7), r(ch, 1), okP ? r(A.zAt(P, ch), 2) : null]);
+    }
+    var nSec = 0, slopes = [];
+    var S = segs.map(function(g, i){
+      var mid = (g.g0 + g.g1) / 2, sp = _sgtPathSample(pi.P, pi.cum, mid), q = st ? st[i] : null;
+      var o = { no:i + 1, from_m:r(g.g0, 1), to_m:r(g.g1, 1), length_m:r(g.g1 - g.g0, 1), mid:[r(sp.pt[0], 7), r(sp.pt[1], 7)],
+                bearing_deg:r((Math.atan2(sp.tx, sp.ty) * 180 / Math.PI + 360) % 360, 1),
+                z_up:q ? r(q.zA, 2) : null, z_dn:q ? r(q.zB, 2) : null, slope:q && q.S != null ? r(q.S, 6) : null, section:null };
+      if(o.slope != null) slopes.push(o.slope);
+      if(dem){
+        var sec = A.sectionAt(mid, width);
+        if(sec && !sec.fail){
+          var iT = A.thalweg(sec.x, sec.z, sec.w), ds2 = downsample(sec.x, sec.z, 161);
+          o.section = { chainage_m:r(mid, 1), width_m:r(sec.w, 1), res_m:r(sec.res, 2), coverage:r(sec.valid / sec.N, 3),
+            thalweg_offset_m:r(sec.x[iT], 2), thalweg_z:r(sec.z[iT], 3),
+            offset_m:ds2.x.map(function(v){ return r(v, 2); }), z:ds2.z.map(function(v){ return r(v, 3); }) };
+          nSec++;
+        }
+      }
+      return o;
+    });
+    var z0 = okP ? A.zAt(P, 0) : null, z1 = okP ? A.zAt(P, pi.total) : null;
+    var hulu = pi.P[0], hilir = pi.P[pi.P.length - 1];
+    var srcNames = []; try{ srcNames = (A.allSources() || []).map(function(s){ return s.name; }); }catch(e){}
+    return {
+      format:'riverseg', version:1, app:VER, created:new Date().toISOString(), crs:'EPSG:4326',
+      river:{ name:riverName(), length_m:r(pi.total, 1), hulu:[r(hulu[0], 7), r(hulu[1], 7)], hilir:[r(hilir[0], 7), r(hilir[1], 7)],
+              z_hulu:r(z0, 2), z_hilir:r(z1, 2), mean_slope:(z0 != null && z1 != null) ? r((z0 - z1) / pi.total, 6) : null },
+      segmentation:{ method:(typeof _sgtMetode !== 'undefined' ? _sgtMetode : ''), n_segments:S.length, segment_length_m:r(meta.panjang_per_segmen || pi.total / Math.max(1, S.length), 1),
+                     numbering:'hulu_hilir', source:meta.sumber || '' },
+      dem:{ available:dem && okP, sources:srcNames, res_m:okP ? r(P.res, 2) : null, profile_coverage:okP ? r(P.cov, 3) : null, sections:nSec, section_width_m:width,
+            note:'Elevasi dari DEM permukaan. DEM tidak merekam dasar sungai di bawah muka air saat perekaman; kedalaman basah harus diestimasi (debit + Manning) atau diganti data ukur.' },
+      centerline:{ fields:['lng','lat','chainage_m','z_dem_m'], points:cl },
+      segments:S,
+      points:projectPoints(pi, OPT.maxOff)
+    };
+  }
+
+  function stamp(){ var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()); }
+  function save(){
+    if(!has()){ tst('Hitung segmentasi dulu', 'warn'); return; }
+    var w = parseFloat(($('sgx-w') || {}).value), m = parseFloat(($('sgx-off') || {}).value);
+    if(isFinite(w) && w >= 10) OPT.width = Math.min(3000, w);
+    if(isFinite(m) && m >= 5) OPT.maxOff = Math.min(5000, m);
+    var o;
+    try{ o = build(); }catch(e){ console.warn('[riverseg]', e); tst('Gagal menyusun file: ' + (e.message || e), 'err'); return; }
+    var name = ('segmentasi-' + o.river.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) + '-' + stamp() + '.riverseg';
+    var blob = new Blob([JSON.stringify(o)], { type:'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    window.__sgxLast = o;
+    tst('File ' + name + ' disimpan: ' + o.segments.length + ' segmen, ' + o.dem.sections + ' penampang, ' + o.points.length + ' titik', 'ok');
+    var s = $('sgx-st'); if(s) s.innerHTML = ic('check') + '<span>Tersimpan: ' + esc(name) + '</span>';
+  }
+  window.sgxBuildRiverseg = function(){ return has() ? build() : null; };
+  window.sgxSaveRiverseg = save;
+
+  var CSS = '#sgx-card{margin-top:8px;padding:9px 10px;border:1px solid var(--brd);border-radius:var(--rs,6px);background:var(--card2);font-family:var(--ui)}'
+    + '#sgx-card .sgx-t{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:var(--txt);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}'
+    + '#sgx-card svg{width:14px;height:14px;flex-shrink:0}'
+    + '#sgx-card .sgx-i{font-size:11px;color:var(--txt2,var(--txt));line-height:1.5;margin-bottom:7px}'
+    + '#sgx-card .sgx-r{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:10.5px;color:var(--mute)}'
+    + '#sgx-card .sgx-r span{flex:1}'
+    + '#sgx-card input{width:78px;font-family:var(--ui);font-size:11.5px;padding:4px 6px;border-radius:var(--rs,6px);background:var(--card);border:1px solid var(--brd2);color:var(--txt)}'
+    + '#sgx-card button{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;font-family:var(--ui);font-size:11.5px;font-weight:700;padding:8px;border-radius:var(--rs,6px);cursor:pointer;background:var(--card);color:var(--txt);border:1px solid var(--brd)}'
+    + '#sgx-card button:hover{border-color:var(--sg);color:var(--sg)}'
+    + '#sgx-card .sgx-n{font-size:10px;color:var(--mute);line-height:1.45;margin-top:6px}'
+    + '#sgx-card .sgx-s{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--mute);margin-top:5px;min-height:12px;word-break:break-all}';
+  function card(){
+    var c = $('sgx-card'); if(c) return c;
+    var anchor = $('sgt-download-btn'); if(!anchor) return null;
+    if(!$('sgx-css')){ var stl = document.createElement('style'); stl.id = 'sgx-css'; stl.textContent = CSS; document.head.appendChild(stl); }
+    c = document.createElement('div'); c.id = 'sgx-card'; c.style.display = 'none';
+    c.innerHTML = '<div class="sgx-t">' + ic('waves') + '<span>Ekspor ke RiverLoad</span></div>'
+      + '<div class="sgx-i" id="sgx-info"></div>'
+      + '<div class="sgx-r"><span>Lebar potongan penampang (m)</span><input id="sgx-w" type="number" min="10" max="3000" step="10"></div>'
+      + '<div class="sgx-r"><span>Titik maks. dari as sungai (m)</span><input id="sgx-off" type="number" min="5" max="5000" step="10"></div>'
+      + '<button type="button" id="sgx-btn">' + ic('download') + '<span>Simpan file .riverseg</span></button>'
+      + '<div class="sgx-s" id="sgx-st"></div>'
+      + '<div class="sgx-n">Berisi garis tengah, segmen, kemiringan, penampang DEM tiap segmen dan titik outfall. Buka di RiverLoad: Analisis, Simulasi Neraca Massa, langkah 1, Impor geometri. DEM hanya merekam permukaan di atas air; dasar di bawah muka air diestimasi RiverLoad dari debit (Manning).</div>';
+    anchor.parentNode.insertBefore(c, anchor.nextSibling);
+    $('sgx-btn').onclick = save;
+    return c;
+  }
+  function refresh(){
+    var c = card(); if(!c) return;
+    if(!has()){ c.style.display = 'none'; return; }
+    c.style.display = 'block';
+    var A = api(), pi = A.PI(), segs = A.SEGS(), dem = A.handles().length > 0, pts = 0;
+    if(OPT.width == null){ var w = parseFloat(($('sgt-lebar') || {}).value); try{ if(window.__sgp && __sgp.width) w = __sgp.width; }catch(e){} OPT.width = isFinite(w) && w >= 10 ? w : 200; }
+    try{ pts = projectPoints(pi, OPT.maxOff).length; }catch(e){}
+    var wi = $('sgx-w'), oi = $('sgx-off');
+    if(wi && document.activeElement !== wi) wi.value = OPT.width;
+    if(oi && document.activeElement !== oi) oi.value = OPT.maxOff;
+    $('sgx-info').innerHTML = num(pi.total, 0) + ' m · ' + segs.length + ' segmen · ' + pts + ' titik dalam ' + num(OPT.maxOff, 0) + ' m dari as<br>'
+      + (dem ? 'DEM terdeteksi: penampang tiap segmen ikut diekspor.' : 'Belum ada DEM: hanya garis tengah, segmen dan titik. Unggah TIF/DEMNAS untuk penampang.');
+  }
+  function wrap(name){ var o = window[name]; if(typeof o !== 'function' || o.__sgxw) return; var w = function(){ var res = o.apply(this, arguments); try{ setTimeout(refresh, 0); }catch(e){} return res; }; w.__sgxw = true; window[name] = w; }
+  function install(){
+    card();
+    ['sgtApplyArah', 'sgtClearResult', 'sgtReset', 'sgtAnalyzePoints'].forEach(wrap);
+    document.addEventListener('input', function(e){ if(e.target && e.target.id === 'sgx-off'){ var v = parseFloat(e.target.value); if(isFinite(v) && v >= 5){ OPT.maxOff = v; refresh(); } } });
+    document.addEventListener('change', function(e){ if(e.target && e.target.id === 'sgx-w'){ var v = parseFloat(e.target.value); if(isFinite(v) && v >= 10) OPT.width = Math.min(3000, v); } });
+    refresh();
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ setTimeout(install, 0); }); else setTimeout(install, 0);
+})();
+</script>
+
+<script id="sg-v63-seg">
+/* SandGIS v6.3 — Segmentasi Sungai:
+   1) hasil & titik hulu/hilir tetap ada saat pindah menu, dan dipulihkan setelah halaman dimuat ulang
+   2) saat memilih hulu/hilir, klik pada titik/marker/fitur lain dipakai sebagai lokasi hulu/hilir
+      (tidak membuka popup / aksi titik tersebut) */
+(function(){
+  'use strict';
+  var KEY = 'sg_seg_state_v1';
+  function store(){ try{ return window.sgSafeStorage || localStorage; }catch(e){ return null; } }
+  function saveState(){
+    try{
+      if(!_sgtHulu || !_sgtHilir) return;
+      var st = { v:1, hulu:_sgtHulu, hilir:_sgtHilir, metode:_sgtMetode, arah:_sgtArah,
+        nilai:(document.getElementById('sgt-nilai') || {}).value, lebar:(document.getElementById('sgt-lebar') || {}).value, done:!!_sgtLastData, t:Date.now() };
+      localStorage.setItem(KEY, JSON.stringify(st));
+    }catch(e){}
+  }
+  function loadState(){ try{ var s = JSON.parse(localStorage.getItem(KEY) || 'null'); return s && s.hulu && s.hilir ? s : null; }catch(e){ return null; } }
+  function clearState(){ try{ localStorage.removeItem(KEY); }catch(e){} }
+
+  // simpan setiap kali hasil dibuat / arah berubah
+  var _render = window.sgtRenderResult;
+  if(typeof _render === 'function') window.sgtRenderResult = sgtRenderResult = function(d){ var r = _render.apply(this, arguments); saveState(); return r; };
+  var _arah = window.sgtSetArah;
+  if(typeof _arah === 'function') window.sgtSetArah = sgtSetArah = function(){ var r = _arah.apply(this, arguments); if(_sgtLastData) saveState(); return r; };
+  // tombol Reset = mulai dari awal (hapus simpanan)
+  var _reset = window.sgtReset;
+  window.sgtReset = sgtReset = function(keepPanel){ if(!window.__sgSegSoftReset) clearState(); return _reset.apply(this, arguments); };
+
+  function onCurrentMap(layer){ return layer && _map && layer._map === _map; }
+  function restoreFromMemory(){
+    // titik & hasil masih ada di memori → tampilkan lagi (juga bila peta dibuat ulang)
+    if(_sgtHulu && !onCurrentMap(_sgtHuluMarker)) sgtPlaceMarker('hulu', _sgtHulu);
+    if(_sgtHilir && !onCurrentMap(_sgtHilirMarker)) sgtPlaceMarker('hilir', _sgtHilir);
+    if(_sgtLastData && !onCurrentMap(_sgtResultLayer)){ try{ _render(_sgtLastData); }catch(e){} }
+    var opts = document.getElementById('sgt-options'); if(opts && _sgtHulu && _sgtHilir) opts.style.display = 'block';
+    if(_sgtHulu && _sgtHilir){ _sgtWant = null; sgtSync(); sgtSetInstruction('ready'); }
+    else sgtArm(_sgtHulu ? 'hilir' : 'hulu');
+  }
+  function restoreFromStorage(st){
+    var h = typeof sgtFindNearest === 'function' ? sgtFindNearest(st.hulu, null) : null;
+    if(!h || !h.feature) return false;                         // layer sungai belum dimuat
+    var l = sgtFindNearest(st.hilir, h.feature); if(!l) return false;
+    window.__sgSegSoftReset = true; try{ _reset(true); } finally { window.__sgSegSoftReset = false; }
+    _sgtFeature = h.feature; _sgtHulu = st.hulu; _sgtHilir = st.hilir;
+    sgtPlaceMarker('hulu', _sgtHulu); sgtPlaceMarker('hilir', _sgtHilir);
+    if(st.metode && typeof sgtSetMetode === 'function') sgtSetMetode(st.metode);
+    var n = document.getElementById('sgt-nilai'); if(n && st.nilai != null && st.nilai !== '') n.value = st.nilai;
+    var w = document.getElementById('sgt-lebar'); if(w && st.lebar != null && st.lebar !== '') w.value = st.lebar;
+    if(st.arah) _arah(st.arah);
+    if(typeof sgtReady === 'function') sgtReady();
+    if(st.done){ try{ sgtHitung(); }catch(e){} }
+    if(typeof toast === 'function') toast('Segmentasi terakhir dipulihkan', 'ok');
+    return true;
+  }
+  window.sgtOpen = sgtOpen = function(){
+    // tampilkan panel samping & tab "Jelajah" (dulu dilakukan pembungkus ribbon)
+    var sb = document.getElementById('sg-sb');
+    if(sb && sb.classList.contains('sb-hidden') && typeof sbToggle === 'function') sbToggle();
+    var tb = sb && sb.querySelector('.rg-sbtab[data-t="jelajah"]'); if(tb) tb.click(); else if(sb && sb.dataset.tab) sb.dataset.tab = 'jelajah';
+    if(!_map){ toast('Buka tab pemetaan dulu', 'err'); return; }
+    var panel = document.getElementById('sgt-panel');
+    if(panel){ panel.style.display = 'block'; panel.scrollIntoView({ behavior:'smooth', block:'start' }); }
+    if(_sgtHulu || _sgtHilir || _sgtLastData){ restoreFromMemory(); return; }
+    var st = loadState();
+    if(st && restoreFromStorage(st)) return;
+    window.__sgSegSoftReset = true; try{ _reset(true); } finally { window.__sgSegSoftReset = false; }
+    sgtArm('hulu');
+  };
+
+  /* ── klik saat memilih hulu/hilir: dahulukan pemilihan di atas klik titik/fitur ── */
+  var bound = typeof WeakSet === 'function' ? new WeakSet() : null, boundList = [];
+  function layerOf(el){
+    var hit = null; if(!_map) return null;
+    _map.eachLayer(function(l){ if(hit) return; if(l._icon && (l._icon === el || l._icon.contains(el))) hit = l; else if(l._path && l._path === el) hit = l; });
+    return hit;
+  }
+  function onCapture(ev){
+    if(!_sgtPhase || _mode || !sgtPanelVisible()) return;
+    var t = ev.target; if(!t || !t.closest) return;
+    if(t.closest('.leaflet-control, .leaflet-popup, .leaflet-tooltip-pane .sg-keep')) return;
+    var it = t.closest('.leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-interactive');
+    if(!it) return;                                            // klik di peta kosong → jalur biasa
+    var lay = layerOf(it);
+    ev.stopPropagation(); if(ev.cancelable) ev.preventDefault();
+    if(ev.type !== 'click') return;                            // mousedown/pointerdown hanya diblok
+    if(Date.now() - _sgtLastClickT < SGT_DBLCLICK_MS) return;
+    var ll = (lay && lay._icon && lay.getLatLng) ? lay.getLatLng() : _map.mouseEventToLatLng(ev);
+    try{ _map.closePopup(); }catch(e){}
+    sgtAccept(ll);
+  }
+  function bindMap(){
+    if(!window._map || !_map.getContainer) return; var c = _map.getContainer();
+    if(bound ? bound.has(c) : boundList.indexOf(c) > -1) return;
+    ['click', 'mousedown', 'pointerdown', 'touchstart', 'dblclick'].forEach(function(t){ c.addEventListener(t, function(ev){
+      if(t !== 'click' && !(_sgtPhase && !_mode && sgtPanelVisible())) return;
+      if(t !== 'click'){ var tg = ev.target; if(!tg || !tg.closest || !tg.closest('.leaflet-marker-icon, .leaflet-interactive') || tg.closest('.leaflet-control, .leaflet-popup')) return; ev.stopPropagation(); return; }
+      onCapture(ev);
+    }, true); });
+    if(bound) bound.add(c); else boundList.push(c);
+  }
+  var _arm = window.sgtArm;
+  window.sgtArm = sgtArm = function(){ bindMap(); return _arm.apply(this, arguments); };
+  try{ window.sgtStartPhase = sgtStartPhase = sgtArm; }catch(e){}
+  setInterval(function(){ if(_sgtWant) bindMap(); }, 1500);
+  bindMap();
 })();
 </script>
 </body>
