@@ -1,4 +1,38 @@
-# Sand GIS (PWA) — v6.2
+# Sand GIS (PWA) — v6.5
+
+## v6.5 (2026-12-11): Luas DXF + batas Thiessen dari DXF
+- **Luas DXF** (ribbon Analisis > Terrain & KMZ > "Luas DXF", atau tombol 📐 di kartu layer DXF): panel samping (peta tetap bisa dipakai) yang membaca luas semua poligon tertutup di DXF: polyline tertutup (termasuk yang ujungnya bertemu), CIRCLE, ELLIPSE, SPLINE tertutup, SOLID/3DFACE, dan HATCH (lubang dikurangkan).
+- Berfungsi juga untuk DXF **mode tile / file besar**: berkas asli dibaca ulang hanya saat dibutuhkan.
+- Luas elipsoid WGS84 (eksak), luas bidang UTM (sepadan perintah AREA AutoCAD), luas permukaan 3D untuk 3DFACE, keliling. Lingkaran/elips dihitung eksak (πr², πab).
+- Ringkasan per layer CAD × jenis (centang untuk menyertakan), tabel poligon terurut dari terbesar, klik baris untuk zoom, **Klik di peta** untuk membaca luas poligon di titik klik, salin ke Excel, ekspor .xlsx, dan "Jadikan poligon gambar".
+- **Thiessen**: pilihan batas kini mencakup layer DXF (juga mode tile). Pilih layer CAD (mis. BATAS_DAS) dan poligonnya: terbesar, semua, atau satu poligon tertentu.
+- **Thiessen, banyak objek batas**: tombol "＋ Tambahkan ke daftar batas" memungkinkan beberapa batas sekaligus (campur layer DXF/SHP/poligon gambar, beberapa layer CAD atau poligon dari satu DXF). Daftar kosong = memakai satu pilihan seperti sebelumnya. Poligon batas yang tumpang-tindih dihitung ganda.
+- Sistem koordinat DXF kini tersimpan bersama proyek (`dxfCrs`).
+- **Peta 3D Medan, antarmuka dirapikan**: panel samping dibagi empat tab (Peta, Lapisan, Kamera, Ukur) dengan daftar satu kolom, sakelar, dan ikon garis; tanpa emoji. Bilah status menampilkan koordinat, elevasi, zoom, kemiringan, arah, ketinggian kamera.
+- **Peta dasar hillshade / relief (baru)**, dihitung langsung dari DEM: Hillshade abu-abu (multi-arah, seperti peta relief CAD/GIS), Hillshade abu-abu + kontur, Relief kertas, Hillshade gelap, Hipsometrik (warna ketinggian), Hipsometrik + kontur, Kemiringan lereng. Interval kontur (otomatis atau 1–500 m) dan eksagerasi bayangan bisa diatur. Bila "Ikut DEM (TIF)" atau "Ikut kontur DXF" aktif, bayangan dan kontur memakai DEM itu (bukan DEM global), sampai zoom 17.
+- Overlay baru: Bayangan relief multi-arah dan Kontur dari DEM (transparan, bisa ditumpuk di atas citra satelit), plus Hillshade Esri, jalan, label, OpenSeaMap, Blue Marble.
+- **Peta dasar total 38 pilihan** (satelit, jalan, gelap/minimal, topografi, relief, laut), kolom cari, pilihan terakhir diingat, kecerahan/saturasi/kontras.
+- **Kamera**: slider kemiringan/arah, preset, orbit. **Tangkap** ke PNG. **Ukur** jarak (datar, permukaan, tanjakan/turunan, profil) dan luas. Grid koordinat. Elevasi kursor kini dibagi eksagerasi.
+- Catatan: layanan peta pihak ketiga (Google, CARTO, OpenTopoMap, dll.) memerlukan internet dan tunduk pada ketentuan penyedianya.
+- Catatan: luas sel Thiessen dan poligon gambar masih memakai rumus datar lama (selisih ± +0,6% dari luas elipsoid di dekat ekuator). Garis-garis LINE terpisah tidak dirangkai otomatis menjadi poligon.
+- Kode baru: blok `sg-v65-dxfarea-css` dan `sg-v65-dxfarea` di akhir `index.html`. sw.js VERSION `sandgis-v6.5-20261211`.
+
+## v6.4 (2026-12-08): konversi DXF → SHP diperbaiki
+Masalah di v6.3: SHP hasil menu Data > Konversi Format File tidak terbaca seperti DXF aslinya. Penyebabnya:
+- dialog konversi memakai pembaca DXF sederhana sendiri (bukan pembaca yang dipakai peta): CIRCLE, ARC, ELLIPSE, POLYLINE lama, blok (INSERT) tidak terbaca, nilai header ikut jadi titik, teks jadi garis nol;
+- poligon ditulis rusak (koordinat NaN), sehingga seluruh file poligon gagal dimuat;
+- koordinat UTM (meter) ditulis dengan .prj WGS84 (derajat), jadi gambar jatuh di tempat yang salah;
+- tidak ada file .shx (QGIS/ArcGIS menolak), kolom DBF semua teks 20 karakter.
+
+Perbaikan:
+- Dialog konversi DXF kini memakai pembaca yang sama dengan peta (blok, DIMENSION ikut), ditambah HATCH sebagai poligon (termasuk lubang).
+- Panel "Pengaturan DXF" di dialog: sistem koordinat terdeteksi otomatis (UTM/WGS84/lokal) dan bisa diganti, zona UTM, koordinat SHP keluaran (WGS84 atau tetap UTM dengan .prj UTM yang benar), pilihan HATCH, teks, polyline tertutup tetap garis (kontur), pisah file per layer CAD. Ringkasan jumlah entitas per tipe dan entitas yang dilewati.
+- Penulis SHP baru: .shp + .shx + .dbf + .prj + .cpg, poligon/multipoligon dengan lubang dan orientasi cincin sesuai spesifikasi ESRI, PolyLineZ/PolygonZ bila ada elevasi, kolom angka sebagai angka, teks UTF-8, nama kolom unik. Berlaku juga untuk GeoJSON/KML/CSV → SHP.
+- Pembaca DXF (juga untuk peta): busur di polyline (bulge) digambar sebagai busur, SPLINE sebagai kurva, ARC/LWPOLYLINE cermin (extrusion -Z) di posisi benar, TEXT kini tampil, 3DFACE dan SOLID terbaca, entitas paper space (kop/layout) dilewati.
+- Tombol format output tampil (nonaktif) sebelum file dipilih, tidak lagi kosong.
+- Kode baru: blok `sg-v64-cv-css` dan `sg-v64-cv` di akhir `index.html`. Fitur lain tidak diubah. sw.js VERSION `sandgis-v6.4-20261208`.
+
+Belum didukung: entitas 3D solid/region/mesh ACIS (3DSOLID, REGION, BODY, SURFACE, MESH), LEADER/MLEADER, gambar raster (IMAGE), atribut blok (ATTRIB) belum jadi kolom, HATCH di dalam blok, bobot SPLINE rasional (dibaca sebagai non-rasional). HATCH di tampilan peta biasa tetap butuh "Mode detail penuh (tile)".
 
 ## v6.2 (2026-12-05): perbaikan dialog Profil & Penampang Sungai
 - Dialog Profil elevasi / Penampang melintang tampil rusak (grafik profil hilang, keterangan melebar ke samping, penampang terlalu besar, tombol bawah bertumpuk). Penyebab: nama kelas dialog (.sgp-b, .sgp-f, .sgp-h, .sgp-t, .sgp-note, .sgp-in) sama dengan gaya tombol/form popup lain, sehingga badan dialog ikut bergaya tombol setinggi 34 px. Gaya dialog kini dikunci di bawah #sgp-modal. Perhitungan tidak berubah.
