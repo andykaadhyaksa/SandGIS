@@ -1,4 +1,84 @@
-# Sand GIS (PWA) — v6.5
+# Sand GIS (PWA) — v6.8z7
+## v6.8z7c — DXF + kolam buatan tampil bersamaan: (1) urutan gambar diperbaiki — kolam digambar lebih dulu dengan depth medan (terbenam/tertutup medan dengan benar), baru depth di-clear dan solid DXF digambar "di atas medan"; sebelumnya clear dilakukan lebih dulu sehingga kolam kehilangan depth medan dan tampak melayang utuh; (2) offset otomatis solid DXF direset ke 0 bila relief "Ikut kontur DXF" memuat Z dari DXF, meski ada kolam (sebelumnya aturan ini gugur bila ada kolam sehingga offset ±20 m dari medan global tetap dipakai)
+
+## v6.8z7b — Tampilan solid DXF ala CAD "Realistic": (1) mode "Solid + garis tepi" kini menggambar hanya tepi batas dan tepi lipatan (sudut antar-permukaan > 24°), bukan semua tepi segitiga TIN, sehingga bench/lereng terbaca bersih; (2) pencahayaan memakai cahaya tetap + lampu kepala dari kamera (dua sisi) agar permukaan terbaca dari sudut mana pun; (3) "Rapat terus-menerus" tidak lagi menggeser solid bila relief "Ikut kontur DXF" aktif (medan sudah mengikuti Z mesh; offset otomatis ke medan global menyebabkan solid melayang/terbenam) — offset direset ke 0
+
+## v6.8z7 — Stabilitas kolam 3D saat zoom / geser / putar kamera: (1) depth-bias kolam sepanjang garis pandang (bertambah dgn jarak & sudut landai) sehingga mesh medan yang kasar dan presisi depth-buffer tidak lagi menutupi solid kolam (penyebab kolam "hilang" jadi hanya poligon biru transparan); polygonOffset tidak lagi mendorong kolam menjauh; (2) carve medan konservatif: tile DEM kasar memakai nilai terendah 3×3 sampel dalam ±½ piksel, sehingga bentuk lubang konsisten di semua level zoom; (3) tile DEM yang gagal diunduh dicoba ulang 3× (sebelumnya medan jadi datar 0 m); (4) hasil tile kolam di-cache per grid. Penyetelan cepat dari konsol: `_t3d.pondBiasMul=2` (lebih kuat) atau `0` (mati)
+
+
+## v6.8z6 — Kolam 3D menyatu dengan medan: DEM 3D kini menggali DAN menimbun di sekitar kolam. Di luar bibir, medan yang lebih rendah dari bidang lereng (1V:kH turun) dinaikkan sampai bidang itu, sehingga sisi hilir tidak lagi melayang dan ujung timbunan bertemu medan tepat di garis temu (dihitung dari DEM yang benar-benar tampil, bukan dari sampel terpisah). Tanggul solid lama dipakai hanya bila relief DXF dimatikan. Kontur dinding 3D dijarangkan (maks ±8 garis antara bibir dan dasar). Margin grid relief 230 m
+
+## v6.8z5 — Kolam 3D: garis kontur interval (bibir, tiap interval kedalaman, dasar) digambar putih di atas dinding solid; status build menampilkan jumlah segmen kolam dan tanggul
+
+## v6.8z4 — Rapatkan kolam memakai medan yang tampil di 3D (Terrarium; atau DEM TIF bila aktif), bukan DEM proyek — menghindari kolam melayang saat kedua DEM berbeda (mis. area tambang yang sudah berubah). Bias potongan medan 1 m
+
+## v6.8z3 — Kolam 3D: tombol "Rapatkan sekarang" kini mengoreksi ELEVASI BIBIR kolam dari DEM (median tepi bibir) dan menggeser seluruh Z kolam sebesar selisihnya, lalu membangun ulang potongan medan, tanggul, dan solid. Status menampilkan elevasi lama → baru. Menangani kolam yang dibuat saat DEM tak terjangkau (elevasi sementara 100 m) sehingga melayang. Jangkauan tanggul diperbesar ke 300 m
+
+## v6.8z2 — Kolam 3D: TANGGUL otomatis. Bila medan alami di luar bibir lebih rendah dari elevasi bibir (sisi hilir/pantai), bidang timbunan dengan kemiringan kolam ditarik keluar sampai menembus medan (DEM online), sehingga kolam tidak lagi melayang. Tombol "Rapatkan sekarang" memberi keterangan bila hanya ada kolam (Z absolut)
+
+## v6.8z — Kolam 3D: (1) solid kolam tidak lagi ikut "Rapatkan"/geser tinggi — kolam memakai Z absolut dan medan dipotong ke Z yang sama, sehingga lantai tidak tenggelam di bawah medan; (2) di luar bibir medan dipotong dengan lereng galian (1V:kH) sampai bertemu medan alami, bukan tebing vertikal bergaris; (3) median Rapatkan hanya dari objek non-kolam
+
+## v6.8y — Kolam 3D rapi: relief medan di sekitar kolam kini dipotong secara analitik (Z = bibir − jarak/kemiringan, dasar datar) dengan tepi halus 6 m, tanpa interpolasi kontur (sumber gerigi/duri di tepi). Medan alami tidak pernah dinaikkan, selalu 0,6 m di bawah mesh solid (tidak tembus). Garis bibir/kontur/dasar kolam disembunyikan saat mode Solid agar tidak ada garis biru/ungu yang menempel di medan. Margin grid relief diperlebar ≥14 m
+
+## v6.8x — BUAT KOLAM (tab Edit → Kolam → Buat Kolam): pilih / klik di peta / gambar tapak atas (garis, poligon, persegi, lingkaran), isi kedalaman + kemiringan (H:V, derajat, atau %), elevasi bibir otomatis dari DEM. Sistem membuat layer bergaya DXF (bibir, kontur lereng, dasar ber-Z) + volume galian, dan di 3D Solid tampil sebagai mesh eksak (lereng planar + lantai). Kedalaman maksimum dihitung otomatis bila tapak terlalu sempit
+
+## v6.8w — Solid: ATAP DITUTUP OTOMATIS seperti surface Civil 3D. Segitiga yang dulu dibuang (terlalu panjang / memotong garis / sliver) kini dipakai kembali bila berada di dalam batas luar: lubang terkurung ditutup, dan seluruh area di dalam garis batas terluar terisi. Opsi baru "Tutup atap" (Otomatis / Penuh / Mati) di panel Lapisan. Lantai & lubang kolam (zig-zag) tetap eksak
+
+## v6.8v — Solid: serpihan segitiga terpisah (garis lepas di luar area utama) dibuang otomatis
+
+## v6.8u — Solid: celah lebar antara garis atas dan pita bench ikut terisi (segitiga tanpa persilangan garis boleh sampai 600 m)
+
+## v6.8t — Solid: area atas/celah lebar tidak lagi bolong; segitiga panjang dibuang hanya bila sisinya memotong garis bench lain (kipas), bukan sekadar karena panjang
+
+## v6.8s — Solid: ambang panjang sisi TIN berbasis median jarak antar-garis (kipas segitiga panjang dari satu titik tidak lagi lolos) dan filter sliver lebih ketat
+
+## v6.8r — Solid: garis tertutup yang tidak datar / berisi bench lain TIDAK lagi ditutup sebagai "pelat" (earcut); hanya lantai datar sejati yang diisi. Segitiga sliver, jembatan se-garis, dan segitiga di luar garis batas terluar dibuang
+
+## v6.8q — Segitiga pembatas miring di lantai dihilangkan: lantai hanya diisi segitiga yang datar (selisih Z <= 0.8 m); bagian miring (ramp/lereng) memakai TIN
+
+## v6.8p — Perbaikan segitiga salah (bidang miring) di sekat bawah: lubang lantai yang tumpang-tindih / keluar dari lantai diabaikan (earcut valid), pita lereng dipadatkan 2.5 m
+
+## v6.8o — Lereng kolam (bibir → dasar) dibuat sebagai pita segitiga eksak (loft), sekat/baffle kolam zig-zag tampil rapi sampai sekat paling bawah
+
+## v6.8n — Perbaikan: POLYLINE 3D tertutup (flag 70&1) kini terbaca sebagai garis tertutup (lantai & dasar kolam); isian lantai/dasar kolam eksak, TIN yang menimpanya dibuang sehingga zig-zag kolam terlihat
+
+## v6.8m — Lantai: kolam + seluruh isinya (sekat zig-zag) tidak lagi ikut tertutup; cincin bench bersarang tidak dianggap lantai
+
+## v6.8l — Lantai dasar diisi dengan kolam/saluran kecil di atasnya sebagai lubang (struktur zig-zag tetap terlihat)
+
+## v6.8k — TIN dari garis: lantai/dasar (garis tertutup terdalam) otomatis ditutup (earcut)
+
+## v6.8j — TIN dari garis bench kini juga untuk DXF besar (mode tile): POLYLINE 3D / 2D beralamat Z dan LWPOLYLINE (elevation) dibaca langsung dari berkas
+
+## v6.8i — Solid: bila DXF tidak punya mesh tetapi berisi garis bench/kontur ber-Z, permukaan TIN dibentuk otomatis (Delaunay, jembatan antar area dibuang)
+
+## v6.8h — Solid: urutan layer dijaga otomatis (selalu setelah layer raster/garis/area) sehingga tidak tertimpa medan saat overlay/basemap diubah
+
+## v6.8g — Solid: rapat ke medan hanya SEKALI (bawaan) agar tidak bergoyang; "Rapat terus-menerus" jadi opsi
+
+## v6.8f — Solid: opsi "Tampil di atas medan" (default aktif) agar bagian di bawah tanah asli tidak terkubur
+
+## v6.8e — Solid: "Rapat otomatis ke medan" (default aktif) agar objek tidak bergeser/melayang saat kamera diputar
+
+## v6.8d — Solid: slider "Geser tinggi solid" + tombol "Rapatkan ke medan"; relief "Ikut kontur DXF" kini ikut membaca tepi mesh 3DFACE/polyface/MESH
+
+## v6.8c — Mode Solid juga untuk DXF besar (mode tile): mesh 3DFACE / polyface / MESH dibaca langsung dari berkas
+
+## v6.8b — Mode Solid juga membaca polyface mesh (POLYLINE bermesh) dan menampilkan jenis objek bila tidak ada permukaan
+
+## v6.8 — Tampilan DXF 3D "Realistic" (3D Medan)
+- Panel **Lapisan → Data aplikasi → Tampilan DXF 3D**: *Garis (wireframe)* / *Solid — Realistic* / *Solid + garis tepi*.
+- Permukaan 3DFACE (TIN/mesh) digambar solid dengan pencahayaan seperti visual style Realistic di CAD; mengikuti eksagerasi relief.
+- Pilihan **Warna solid** (atau *Otomatis* = warna layer).
+- Hanya untuk layer DXF kecil yang berisi 3DFACE (maks ±300 ribu segitiga); DXF besar/polyline tidak berubah.
+
+## v6.7 / v6.7b (2026-12-12)
+- Kontur TIF dipercepat: ringkas raster ke ~2,5 jt sel, Web Worker + progres, garis disederhanakan, digambar via Canvas. Pilihan "Detail" (Cepat/Normal/Tinggi) di panel kontur.
+- Skema warna baru "Hipsometrik (cyan–hijau–kuning–oranye)"; Hillshade 2D lebih cepat dan memakai blend multiply.
+- Dukungan palet ArcGIS `.clr`: pilih `Lidar.tif` + `Lidar.tif.clr` sekaligus di panel TIF → tampil dengan warna asli palet (indeks tertinggi berwarna putih = transparan). Raster tematik dibaca mode "terdekat" agar kelas tidak tercampur.
+- v6.7c: file .clr kini juga diterima oleh drag & drop global (seret TIF + CLR sekaligus ke jendela mana pun).
+- Catatan: raster tematik berpalet bukan DEM — kontur dari layer ini tidak bermakna; pakai DEM elevasi untuk kontur.
+
 
 ## v6.5 (2026-12-11): Luas DXF + batas Thiessen dari DXF
 - **Luas DXF** (ribbon Analisis > Terrain & KMZ > "Luas DXF", atau tombol 📐 di kartu layer DXF): panel samping (peta tetap bisa dipakai) yang membaca luas semua poligon tertutup di DXF: polyline tertutup (termasuk yang ujungnya bertemu), CIRCLE, ELLIPSE, SPLINE tertutup, SOLID/3DFACE, dan HATCH (lubang dikurangkan).
@@ -229,3 +309,54 @@ Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digam
 ## v6.3 (5 Desember 2026)
 - Segmentasi Sungai: hasil, titik hulu/hilir dan pengaturan tetap ada saat pindah menu; setelah halaman dimuat ulang, segmentasi terakhir dipulihkan saat panel dibuka (tombol Reset untuk mulai dari awal).
 - Saat memilih hulu/hilir, klik pada titik/marker atau fitur lain dipakai sebagai lokasi hulu/hilir (tidak membuka popup atau aksi titik).
+
+## v6.8z8
+- Solid DXF: posisi vertikal kini dicocokkan lewat BIBIR mesh (tepi luar = temu dengan tanah asli), bukan median seluruh titik (salah untuk galian/pit → melayang/terbenam).
+- "Ikut kontur DXF": Z relief DXF digeser Δ bibir agar menyambung ke medan sekitar; solid ikut digeser Δ yang sama.
+
+## v6.8z9
+- Perbaikan solid "ikut menjauh/melayang" saat zoom out: offset "Rapatkan/Rapat terus-menerus" kini dihitung dari DEM global zoom tetap (z13) pada bibir mesh dan di-cache, bukan dari terrain yang sedang dirender (berubah tiap level zoom).
+
+## v6.8z10
+- Solid DXF: koreksi vertikal per-titik. Selisih (medan global z13 − Z DXF) diukur di banyak titik bibir lalu diinterpolasi ke seluruh footprint; dipakai pada vertex solid DAN relief "Ikut kontur DXF". Bibir solid menempel ke tanah di semua sisi, stabil saat zoom.
+
+## v6.8z11
+- Solid DXF: saat kamera dekat (zoom ≥ 15.2) aplikasi mengukur medan yang benar-benar tergambar di bibir solid dan mengunci sisa selisih sebagai offset (stabil saat zoom out). Status menampilkan ringkasan koreksi bibir.
+
+## v6.8z12
+- "Rapat terus-menerus" dihapus. Diganti pilihan **Posisi solid**: (1) *Menempel ke medan (seperti wireframe)* — bawaan; tiap titik solid mengambil tinggi dari medan yang sedang tergambar, segitiga panjang dipecah ≤12 m, diperbarui otomatis saat zoom/medan berubah; (2) *Sesuai tinggi desain (Z asli)* — mode lama dengan koreksi bibir.
+
+## v6.8z13
+- Mode "Menempel ke medan": badan solid kini layer *fill* MapLibre yang di-drape ke medan (mekanisme sama dengan wireframe & basemap), pewarnaan CAD dari normal desain, garis tepi lipatan ter-drape. Menempel di semua zoom tanpa hitung ulang. Kolam buatan tetap lewat layer custom.
+
+## v6.8z14
+- Download DXF Garis & Poligon: bawaan kini **UTM (meter)** (zona otomatis dari lokasi data) agar OFFSET/jarak/luas di CAD bermakna; pilihan WGS84 (derajat) tetap ada. $INSUNITS menyesuaikan (6=meter, 0=derajat; sebelumnya header menyatakan meter padahal koordinat derajat).
+- Polyline tertutup tidak lagi mengulang titik pertama di akhir (segmen panjang-nol yang mengganggu OFFSET/TRIM).
+
+## v6.8z15
+- 3D Medan: tombol "Unduh permukaan (DXF 3DFACE)" — mesh solid (TIN/loft dari kontur-bench, 3DFACE, kolam) disimpan sebagai DXF R2000 berisi 3DFACE di layer PERMUKAAN, UTM meter, Z = elevasi desain. Saat ekspor, elevasi 0 yang tertulis dianggap Z asli (parser membuang Z=0).
+
+## v6.8z16
+- Perbaikan: membuat kolam ("Buat Kolam") tidak lagi merusak tampilan 3D solid DXF lain. Penyebab: penggambar kolam memakai indeks segitiga sebagai indeks vertex (kurang ×3) → sebagian solid DXF lain ikut tergambar acak (serpihan/bergerigi).
+- Relief DXF: filter-minimum konservatif tile kini hanya di sel yang terkena pemotongan kolam (sebelumnya mengikis seluruh relief DXF lain); koreksi datum (corr) tetap dipakai saat ada kolam; relief hasil interpolasi jauh (>40 m) dari data kontur asli di sekitar kolam dikosongkan.
+- Kolam: elevasi bibir yang terisi otomatis dari kolam sebelumnya tidak dipakai ulang untuk tapak lain; mode Menempel merapatkan kolam baru ke medan 3D otomatis sekali.
+
+## v6.8z17
+- Perbaikan "solid melayang" pada DXF berisi garis kontur 3D tanpa 3DFACE (hasil TIN dari garis): segitiga TIN keliru dihitung sebagai "kolam" (tinggi mutlak) sehingga tidak menempel ke medan. Kini TIN diurutkan sebelum item kolam.
+
+## v6.8z18
+- DXF berisi garis kontur 3D (tanpa 3DFACE) kini tetap dibuat permukaannya (TIN) walau ada DXF lain yang punya 3DFACE di proyek yang sama; sebelumnya hilang.
+
+## v6.8z19
+- File project (.sandgis) kini juga menyimpan pengaturan 3D Medan (gaya solid, warna, eksagerasi, relief DXF, posisi solid, tutup atap, geser tinggi) dan penanda kolam (isPond); dipulihkan otomatis saat 3D Medan dibuka.
+- DXF mode besar tetap tidak disimpan di file (terlalu besar); saat file dibuka muncul pemberitahuan agar diunggah ulang.
+
+## v6.8z20
+- Akar masalah "kolam/solid melayang": map.queryTerrainElevation() (MapLibre 4.x) mengembalikan elevasi RELATIF terhadap titik tengah layar, bukan absolut. Semua pembacaan medan (status kolam, cursor "Elevasi", rapatkan solid, ukur) kini memakai helper _t3dTq() yang menambahkan transform.elevation → nilai absolut.
+
+## v6.8z21
+- Mode "Menempel ke medan": kolam kini digambar draped di atas medan (seperti solid DXF lain), bukan mesh dengan tinggi mutlak → tidak bisa melayang. Garis kontur kolam ikut menempel.
+- Diagnosa kolam menampilkan juga medan ALAMI (Terrarium) di bibir dan tampil 60 detik.
+
+## v6.8z22
+- Panel "Buat Kolam": tombol "Unduh DXF" → DXF kolam (UTM meter, R2000): layer KOLAM_PERMUKAAN (3DFACE dinding + lantai), KOLAM_BIBIR, KOLAM_KONTUR, KOLAM_DASAR (LWPOLYLINE tertutup ber-elevasi). Terverifikasi ezdxf (audit 0 error).
