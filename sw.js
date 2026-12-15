@@ -1,5 +1,5 @@
 /* Sand GIS service worker — v6.2 (offline penuh: pustaka CDN ikut di-cache) */
-const VERSION = 'sandgis-v6.8z31-20261216';
+const VERSION = 'sandgis-v6.8z33-20261216';
 const LIB_CACHE = 'sandgis-lib-v1';            /* pustaka CDN: tetap disimpan antar-versi aplikasi */
 const CORE = [
   './', './index.html', './manifest-v5.webmanifest',

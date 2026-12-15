@@ -11668,7 +11668,7 @@ function dxfUpdateLayerList() {
           ' title="Warna &amp; arsiran"',
           ' style="background:none;border:none;color:var(--mute);cursor:pointer;font-size:12px;padding:0 2px">🎨</button>',
         '<button onclick="dxfTxtTogglePanel(\'' + lid + '\')" title="Nama / teks pada DXF — ketik nama, default di tengah, bisa digeser, diubah ukuran &amp; teksnya, dan dihapus"' +
-          ' style="background:none;border:none;color:#f0b84a;cursor:pointer;font-size:12px;padding:0 2px">🔤</button>',
+          ' style="background:none;border:none;color:#f0b84a;cursor:pointer;font-size:12px;padding:0 2px;line-height:0"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></button>',
         '<button onclick="sgDxfAreaOpen(\'' + lid + '\')" title="Baca luas poligon DXF ini"' +
           ' style="background:none;border:none;color:#60aef0;cursor:pointer;font-size:12px;padding:0 2px">📐</button>',
         (l.hasElevation ?
@@ -20869,6 +20869,7 @@ async function _sgRestoreBig(rec, pool) {
       nl.cadLayers.forEach(function (c2, i) { if (c2 && vis[c2.name] !== undefined) nl.subVis[i] = vis[c2.name]; });
     }
     if (nl.layer && nl.layer.applyStyle) nl.layer.applyStyle();
+    if (rec.dxfTexts && rec.dxfTexts.length) { nl.dxfTexts = JSON.parse(JSON.stringify(rec.dxfTexts)); if (typeof dxfTxtBuild === 'function') dxfTxtBuild(nl); }
     if (rec.layerVisible === false && _map && nl.layer && _map.hasLayer(nl.layer)) _map.removeLayer(nl.layer);
   } catch (e) { console.warn('[SandGIS aset] gaya DXF besar', e); }
   return { ok: true, oldId: rec.oldId, newId: nl.id, type: 'shp' };
@@ -24981,6 +24982,9 @@ function _genMainMapVectorDraw(ctx, map) {
       { outlineColor: clr, weight: 3 });
   });
 
+  // DXF solid (solid-edge) — di bawah garis/polygon layer
+  try { if (window.__sgDxfSolidDraw) window.__sgDxfSolidDraw(ctx, map, 'under'); } catch (eS1) {}
+
   // Gambar layer sesuai _layerOrder dari BAWAH (index terakhir) ke ATAS (index 0)
   // PENTING: drawnIds hanya ditandai true JIKA layer benar-benar ditemukan & digambar.
   // Sebelumnya ditandai true untuk SETIAP entri _layerOrder meski objek layernya tidak
@@ -25007,6 +25011,9 @@ function _genMainMapVectorDraw(ctx, map) {
   _shpLayers.forEach(function(l){ if (!drawnIds['shp:'+l.id]) _drawShp(l); });
   (typeof _lines !== 'undefined' ? _lines : []).forEach(function(l){ if (!drawnIds['line:'+l.id]) _drawLine(l); });
   (typeof _polygons !== 'undefined' ? _polygons : []).forEach(function(pg){ if (!drawnIds['polygon:'+pg.id]) _drawPoly(pg); });
+
+  // DXF solid (mode Solid — Realistic) — menutupi garis DXF, di bawah titik pemantauan
+  try { if (window.__sgDxfSolidDraw) window.__sgDxfSolidDraw(ctx, map, 'top'); } catch (eS2) {}
 
   // ── Titik pemantauan — selalu di atas semua layer ──
   _markers.forEach(function(m) {
@@ -46432,6 +46439,20 @@ var SGI_MAP = {
     return { P: new Float64Array(P), C: new Uint8ClampedArray(C), n: n };
   }
 
+  /* ── pelukis segitiga bersama (peta utama, peta Layout, ekspor Layout) ── */
+  function paintTris(ctx, d, w, h, ox, oy, sc){
+    var P = d.P, C = d.C, n = d.n, last = -1, stroke = n < 150000;
+    ctx.lineJoin = 'round'; ctx.lineWidth = 0.8;
+    for(var i = 0; i < n; i++){
+      var k = i * 6, x0 = P[k] * sc - ox, y0 = P[k+1] * sc - oy, x1 = P[k+2] * sc - ox, y1 = P[k+3] * sc - oy, x2 = P[k+4] * sc - ox, y2 = P[k+5] * sc - oy;
+      if((x0 < 0 && x1 < 0 && x2 < 0) || (x0 > w && x1 > w && x2 > w) || (y0 < 0 && y1 < 0 && y2 < 0) || (y0 > h && y1 > h && y2 > h)) continue;
+      var c = i * 3, key = (C[c] << 16) | (C[c+1] << 8) | C[c+2];
+      if(key !== last){ last = key; var col = 'rgb(' + C[c] + ',' + C[c+1] + ',' + C[c+2] + ')'; ctx.fillStyle = col; ctx.strokeStyle = col; }
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
+      if(stroke) ctx.stroke();
+    }
+  }
+
   /* ── layer kanvas ── */
   var SolidLayer = L.Layer.extend({
     options: { pane: PANE },
@@ -46440,6 +46461,7 @@ var SGI_MAP = {
     setOpacityPct: function(p){ this._op = Math.max(0.05, Math.min(1, p / 100)); if(this._canvas) this._canvas.style.opacity = this._op; },
     onAdd: function(){
       this._canvas = L.DomUtil.create('canvas', 'leaflet-zoom-animated');
+      this._canvas.setAttribute('data-sg-nosnap', '1');   /* Layout menggambar solid sendiri (urutan z benar) lewat __sgDxfSolidDraw */
       this._canvas.style.pointerEvents = 'none'; this._canvas.style.opacity = this._op;
       this.getPane().appendChild(this._canvas);
       this._draw();
@@ -46466,27 +46488,19 @@ var SGI_MAP = {
       var ctx = cv.getContext('2d'); if(!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       var d = this._d; if(!d || !d.n) return;
-      var sc = 256 * Math.pow(2, map.getZoom()), org = map.getPixelOrigin(), ox = tl.x + org.x, oy = tl.y + org.y;
-      var P = d.P, C = d.C, n = d.n, last = -1, stroke = n < 150000;
-      ctx.lineJoin = 'round'; ctx.lineWidth = 0.8;
-      for(var i = 0; i < n; i++){
-        var k = i * 6, x0 = P[k] * sc - ox, y0 = P[k+1] * sc - oy, x1 = P[k+2] * sc - ox, y1 = P[k+3] * sc - oy, x2 = P[k+4] * sc - ox, y2 = P[k+5] * sc - oy;
-        if((x0 < 0 && x1 < 0 && x2 < 0) || (x0 > w && x1 > w && x2 > w) || (y0 < 0 && y1 < 0 && y2 < 0) || (y0 > h && y1 > h && y2 > h)) continue;
-        var c = i * 3, key = (C[c] << 16) | (C[c+1] << 8) | C[c+2];
-        if(key !== last){ last = key; var col = 'rgb(' + C[c] + ',' + C[c+1] + ',' + C[c+2] + ')'; ctx.fillStyle = col; ctx.strokeStyle = col; }
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
-        if(stroke) ctx.stroke();
-      }
+      var sc = 256 * Math.pow(2, map.getZoom()), org = map.getPixelOrigin();
+      paintTris(ctx, d, w, h, tl.x + org.x, tl.y + org.y, sc);
     }
   });
 
   /* ── penempatan (urutan z) & pembangunan ── */
-  function zFor(mode){
+  function zFor(mode, mp){
+    mp = mp || _map;
     if(mode === 'solid') return 398;   /* di atas semua layer DXF/SHP/TIF, di bawah overlay & marker → menutupi garis */
     var minZ = Infinity;
     layers().forEach(function(l){
       if(l.sourceType !== 'dxf' || !vis(l)) return;
-      try{ var p = _map.getPane(_layerPaneName(l.id)); var z = p ? parseInt(p.style.zIndex, 10) : NaN; if(isFinite(z) && z < minZ) minZ = z; }catch(e){}
+      try{ var p = mp.getPane(_layerPaneName(l.id)); var z = p ? parseInt(p.style.zIndex, 10) : NaN; if(isFinite(z) && z < minZ) minZ = z; }catch(e){}
     });
     return Math.max(201, (isFinite(minZ) ? minZ : 230) - 1);   /* tepat di bawah layer DXF paling bawah → garis tetap tampak di atas solid */
   }
@@ -46495,13 +46509,43 @@ var SGI_MAP = {
     registry.forEach(function(x){ if(x !== st.layer && _map.hasLayer(x)) _map.removeLayer(x); });
     if(st.mode === 'off' || !st.layer || !st.data || !st.data.n){
       if(st.layer && _map.hasLayer(st.layer)) _map.removeLayer(st.layer);
+      placeGen(st);
       return;
     }
     var pane = _map.getPane(PANE) || _map.createPane(PANE);
-    pane.style.pointerEvents = 'none'; pane.style.zIndex = zFor(st.mode);
+    pane.style.pointerEvents = 'none'; pane.style.zIndex = zFor(st.mode, _map);
     st.layer.setOpacityPct(st.opacity);
     if(!_map.hasLayer(st.layer)) st.layer.addTo(_map);
+    placeGen(st);
   }
+  /* ── Layout (peta Generate): ikut pengaturan solid peta utama ── */
+  function placeGen(st){
+    try{
+      var gm = (typeof _genMap !== 'undefined') ? _genMap : null, g = st.genLayer;
+      if(g && g._map && g._map !== gm){ try{ g._map.removeLayer(g); }catch(e){} }   /* _genMap dibuat ulang (genInit) */
+      if(!gm) return;
+      if(st.mode === 'off' || !st.data || !st.data.n){ if(g && gm.hasLayer(g)) gm.removeLayer(g); return; }
+      if(!g){ g = st.genLayer = new SolidLayer(st.data); }
+      else if(g._d !== st.data) g.setData(st.data);
+      var pane = gm.getPane(PANE) || gm.createPane(PANE);
+      pane.style.pointerEvents = 'none'; pane.style.zIndex = zFor(st.mode, gm);
+      g.setOpacityPct(st.opacity);
+      if(!gm.hasLayer(g)) g.addTo(gm);
+    }catch(e){ console.warn('[DXF solid 2D] Layout:', e); }
+  }
+  /* ── Layout: ekspor PNG/PDF — dipanggil dari _genMainMapVectorDraw ──
+     phase 'under' = solid-edge (di bawah garis DXF) · 'top' = solid (menutupi garis) */
+  window.__sgDxfSolidDraw = function(ctx, map, phase){
+    try{
+      if(typeof _genMap === 'undefined' || map !== _genMap) return;
+      var st = S(), d = st.data; if(st.mode === 'off' || !d || !d.n) return;
+      if((phase === 'under') !== (st.mode === 'solid-edge')) return;
+      var size = map.getSize(), tl = map.containerPointToLayerPoint([0, 0]), org = map.getPixelOrigin(), sc = 256 * Math.pow(2, map.getZoom());
+      ctx.save(); ctx.globalAlpha = Math.max(0.05, Math.min(1, st.opacity / 100));
+      paintTris(ctx, d, size.x, size.y, tl.x + org.x, tl.y + org.y, sc);
+      ctx.restore();
+    }catch(e){ console.warn('[DXF solid 2D] ekspor Layout:', e); }
+  };
   async function refresh(force){
     var st = S();
     if(st.mode === 'off'){ place(st); return; }
@@ -46532,8 +46576,10 @@ var SGI_MAP = {
     if(st.again){ st.again = false; refresh(false); }
   }
   setInterval(function(){
-    try{ var st = S(); if(st.mode !== 'off' || (st.layer && typeof _map !== 'undefined' && _map && _map.hasLayer(st.layer))) refresh(false); }catch(e){}
+    try{ var st = S(); if(st.mode !== 'off' || (st.layer && typeof _map !== 'undefined' && _map && _map.hasLayer(st.layer))) refresh(false); placeGen(st); }catch(e){}
   }, 1500);
+  /* genInit membuat ulang _genMap → pasang solid segera, tanpa menunggu interval */
+  (function(){ var gi = window.genInit; if(typeof gi === 'function') window.genInit = function(){ var r = gi.apply(this, arguments); try{ setTimeout(function(){ placeGen(S()); }, 250); setTimeout(function(){ placeGen(S()); }, 1200); }catch(e){} return r; }; })();
 
   /* ── antarmuka & project ── */
   window.dxfSolid2dSet = function(mode){
