@@ -2741,6 +2741,7 @@ setTimeout(hide,8000);})();
     </button>
     <input type="file" id="sg-open-file-input" accept="*/*" style="display:none" onchange="sgHandleOpenFile(this)">
     <div class="sg-sep"></div>
+          <div class="sg-item" onclick="sgAssetsDialog()"><span class="sg-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.8 1.8 0 0 1-2.4-2.4l7.9-7.9"/></svg></span>Berkas Terlampir…</div>
     <button class="sg-btn sg-btn-back" id="sg-back" onclick="sgMap()" style="display:none">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       Kembali
@@ -3254,6 +3255,16 @@ setTimeout(hide,8000);})();
           <div id="dxf-layers-list" style="margin-top:12px;display:none">
             <div style="font-family:var(--ui);font-size:10.5px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;margin-bottom:7px">Layer DXF Aktif</div>
 
+            <div id="dxf-s2d-box" style="margin-bottom:8px;padding:8px;background:var(--card2);border:1px solid var(--brd2);border-radius:6px">
+              <div style="font-family:var(--ui);font-size:10px;color:var(--mute);margin-bottom:4px" title="Untuk DXF berisi permukaan 3DFACE / mesh / garis bench ber-Z: tampilkan sebagai solid berbayang seperti 3D Medan">Tampilan DXF di peta</div>
+              <select id="dxf-s2d-mode" onchange="dxfSolid2dSet(this.value)" style="width:100%;padding:5px 7px;background:var(--inp);border:1px solid var(--brd);border-radius:3px;color:var(--txt);font-size:10.5px;outline:none">
+                <option value="off">Garis (bawaan)</option>
+                <option value="solid">Solid — Realistic</option>
+                <option value="solid-edge">Solid + garis</option>
+              </select>
+              <div id="dxf-s2d-oprow" style="display:none;align-items:center;gap:6px;margin-top:6px"><span style="font-family:var(--ui);font-size:9.5px;color:var(--mute);width:70px;flex-shrink:0">Transparansi</span><input id="dxf-s2d-op" type="range" min="10" max="100" value="100" oninput="dxfSolid2dOpacity(this.value)" style="flex:1"><span id="dxf-s2d-opv" style="font-family:var(--ui);font-size:9.5px;color:var(--txt2);width:30px;text-align:right">100%</span></div>
+              <div id="dxf-s2d-status" style="font-family:var(--ui);font-size:9.5px;color:var(--mute);margin-top:5px;line-height:1.4"></div>
+            </div>
             <div id="dxf-layers-items"></div>
             <button onclick="dxfClearAll()" style="width:100%;margin-top:8px;font-family:var(--ui);font-size:11px;padding:6px;border-radius:var(--rs);background:transparent;border:1px solid rgba(255,68,68,0.3);color:var(--red);cursor:pointer">🗑 Hapus Semua Layer DXF</button>
           </div>
@@ -6976,7 +6987,7 @@ function shpParseAndRender(buffers, baseName, callback) {
         if (lb.isValid()) bounds.extend(lb);
       } catch(e) {}
 
-      _shpLayers.push(layerObj);
+      _shpLayers.push(_sgTag(layerObj, 'shp'));
       layersAdded++;
 
       toast('✓ ' + layerName + ' — ' + feats.length.toLocaleString() + ' fitur', 'ok');
@@ -7562,7 +7573,7 @@ function kmzParseAndRender(kmlText, fileName) {
     } catch(e) {}
 
     // Tambah ke _shpLayers agar terkelola oleh sistem layer yang sudah ada
-    _shpLayers.push(layerObj);
+    _shpLayers.push(_sgTag(layerObj, 'kmz'));
     _kmzLayers.push(layerObj);
     if (typeof _layerOrderSync === 'function') _layerOrderSync();
     if (typeof shpUpdateLayerList === 'function') shpUpdateLayerList();
@@ -8142,7 +8153,7 @@ function _gpkgLoadSelectedLayers_sqljs() {
               if (b.isValid()) allBounds.push(b);
             } catch(e) {}
 
-            _shpLayers.push(layerObj);
+            _shpLayers.push(_sgTag(layerObj, 'gpkg'));
             _gpkgLayers.push(layerObj);
             loadedCount++;
           }
@@ -9298,7 +9309,7 @@ function _vxAddLayer(kind, name, features, bb, idx) {
   var geojson = { type: 'FeatureCollection', features: features };
   layerObj.layer = _shpBuildLeafletLayer(geojson, layerObj, name);
   layerObj.layer.addTo(_map);
-  _shpLayers.push(layerObj);
+  _shpLayers.push(_sgTag(layerObj, kind === 'gdb' ? 'gdb' : 'gpkg'));
   (kind === 'gdb' ? _gdbLayers : _gpkgLayers).push(layerObj);
   var b = null;
   if (bb && isFinite(bb[0]) && isFinite(bb[2])) b = L.latLngBounds([[bb[1], bb[0]], [bb[3], bb[2]]]);
@@ -11353,7 +11364,7 @@ function dxfLoadFile() {
         if (bounds.isValid()) _map.fitBounds(bounds, { padding: [30, 30] });
       } catch(e) {}
 
-      _shpLayers.push(layerObj);
+      _shpLayers.push(_sgTag(layerObj, 'dxf'));
       if (typeof _layerOrderSync === 'function') _layerOrderSync();
       shpUpdateLayerList();
       dxfUpdateLayerList();
@@ -11551,7 +11562,7 @@ function dxfLoadBig() {
         layerObj.layer = new _DxfBigGrid(worker, layerObj, { tileSize: 512, noWrap: true, pane: pane || 'tilePane', updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 2, maxZoom: 26 });
         layerObj.layer.addTo(_map);
         if (fb.isValid()) _map.fitBounds(fb, { padding: [30, 30] });
-        _shpLayers.push(layerObj);
+        _shpLayers.push(_sgTag(layerObj, 'dxfbig'));
         if (typeof _layerOrderSync === 'function') _layerOrderSync();
         shpUpdateLayerList(); dxfUpdateLayerList();
         dxfSetProgress(100);
@@ -11656,6 +11667,8 @@ function dxfUpdateLayerList() {
         '<button onclick="petaToggleFillPanel(\'' + panelId + '\')"',
           ' title="Warna &amp; arsiran"',
           ' style="background:none;border:none;color:var(--mute);cursor:pointer;font-size:12px;padding:0 2px">🎨</button>',
+        '<button onclick="dxfTxtTogglePanel(\'' + lid + '\')" title="Nama / teks pada DXF — ketik nama, default di tengah, bisa digeser, diubah ukuran &amp; teksnya, dan dihapus"' +
+          ' style="background:none;border:none;color:#f0b84a;cursor:pointer;font-size:12px;padding:0 2px">🔤</button>',
         '<button onclick="sgDxfAreaOpen(\'' + lid + '\')" title="Baca luas poligon DXF ini"' +
           ' style="background:none;border:none;color:#60aef0;cursor:pointer;font-size:12px;padding:0 2px">📐</button>',
         (l.hasElevation ?
@@ -11717,10 +11730,13 @@ function dxfUpdateLayerList() {
             '<span style="font-family:var(--ui);font-size:9.5px;color:var(--txt2);width:28px;text-align:right">' + fop + '%</span>',
           '</div>',
         '</div>',
+        '<div id="dxf-txt-' + lid + '" data-dxf-txt="' + lid + '" style="display:' + (l._txtOpen ? 'block' : 'none') + ';width:100%;margin-top:6px;padding:8px;background:var(--card2);border-radius:6px;border:1px solid var(--brd2)"></div>',
         (l.isBig ? dxfBigSubPanel(l) : ''),
       '</div>'
     ].join('');
   }).join('');
+  try { if (typeof dxfTxtMountAll === 'function') dxfTxtMountAll(); } catch (e) {}
+  try { if (typeof dxfSolid2dSyncUI === 'function') dxfSolid2dSyncUI(); } catch (e) {}
 }
 
 function dxfClearAll() {
@@ -15903,7 +15919,7 @@ function pngLoadFile() {
       (Math.abs(wf.B) > 1e-9 * Math.abs(wf.A) || Math.abs(wf.D) > 1e-9 * Math.abs(wf.E) ? ' · rotasi world file diterapkan' : '') +
       ' · dibaca ' + how + ' dalam ' + ((Date.now() - t0) / 1000).toFixed(1) + ' dtk';
     var entry = { id: _pngId, name: fileName, overlay: overlay, bounds: bounds, localUrl: localUrl, opacity: 85, visible: true, diagMessage: diag, downsample: img.f };
-    window._pngDroneLayers.push(entry);
+    window._pngDroneLayers.push(_sgTag(entry, 'png'));
     if (typeof _layerOrderSync === 'function') _layerOrderSync();
     pngRenderLayerList();
     var diagBox = document.getElementById('png-diag-box');
@@ -16167,7 +16183,7 @@ function tifRenderLayer(georaster, fileName, colorScheme) {
     opacity: opacity,
     color: '#60aef0' // dipakai oleh tampilan urutan layer (z-order)
   };
-  _tifLayers.push(layerObj);
+  _tifLayers.push(_sgTag(layerObj, 'tif'));
 
   // Terapkan pengaturan tersimpan (_pendingTifMeta) jika ada untuk file ini
   if (window._pendingTifMeta) {
@@ -20096,7 +20112,9 @@ function _shpStripForSave(l) {
     legendHidden: l.legendHidden,
     // ── Visibilitas layer & per-fitur ──
     layerVisible: !(_map && l.layer && !_map.hasLayer(l.layer)),
-    _hiddenFids: l._hiddenFids || {}
+    _hiddenFids: l._hiddenFids || {},
+    // ── Nama / teks pada DXF (v6.8z29) ──
+    dxfTexts: l.dxfTexts ? JSON.parse(JSON.stringify(l.dxfTexts)) : []
   };
 }
 
@@ -20189,6 +20207,7 @@ function _collectProjectState() {
     genState: _genStateForSave(),
     symState: (typeof symState !== 'undefined') ? JSON.parse(JSON.stringify(symState)) : {},
     t3dState: (typeof _collectT3dState === 'function') ? _collectT3dState() : null,
+    dxfSolid2d: (typeof dxfSolid2dState === 'function') ? dxfSolid2dState() : null,
     bigLayersNotSaved: (typeof _shpLayers !== 'undefined' ? _shpLayers : []).filter(function(l){ return l.isBig; }).map(function(l){ return l.name; })
   };
 }
@@ -20284,8 +20303,10 @@ async function _sgEnsurePerm(handle, prompt) {
   } catch(e) { return false; }
 }
 async function _sgWriteFile(json) {
+  var data = await _sgPackProject(json);   /* v6.8z31: ZIP (JSON + berkas asli) bila ada berkas; dibangun dulu agar file lama aman bila gagal */
   var w = await _sgFile.handle.createWritable();
-  try { await w.write(json); } finally { await w.close(); }
+  try { await w.write(data); await w.close(); }
+  catch (we) { try { await w.abort(); } catch (e2) {} throw we; }
   _sgFile.lastJson = json;
 }
 /* Dipanggil Autosave: tulis diam-diam ke file terhubung bila izin sudah ada */
@@ -20322,8 +20343,8 @@ window.sgFileRestore = async function() {          // dipanggil setelah "Pulihka
 window.sgFileForget = function() { _sgSetFile(null); };
 
 /* Unduh biasa (cadangan untuk browser tanpa File System Access) */
-function _sgDownloadProject(state, json) {
-  var blob = new Blob([json], { type: 'application/json' });
+async function _sgDownloadProject(state, json) {
+  var blob = await _sgPackProject(json);   /* v6.8z31 */
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url;
@@ -20339,7 +20360,7 @@ async function sgSaveProject(asNew) {
     var r = sgSerializeProject(), state = r.state, json = r.json;
     var note = state.hasTifLayers ? ' (layer TIF perlu diunggah ulang saat dibuka)' : '';
     if (!SG_FSA) {
-      _sgDownloadProject(state, json);
+      await _sgDownloadProject(state, json);
       if (typeof window.sgAutosaveNotifyManualSave === 'function') { try { window.sgAutosaveNotifyManualSave(json, state); } catch(e) {} }
       if (typeof toast === 'function') toast('✅ Project diunduh' + note, 'ok');
       return;
@@ -20376,8 +20397,8 @@ async function sgOpenProject() {
     try {
       var hs = await window.showOpenFilePicker({ types: SG_FILE_TYPES, multiple: false });
       var h = hs && hs[0]; if (!h) return;
-      var text = await (await h.getFile()).text();
-      if (_sgOpenFromText(text)) {
+      var _pf = await h.getFile();
+      if (await _sgOpenFromBlob(_pf)) {   /* v6.8z31: kenali ZIP baru / JSON lama */
         _sgSetFile(h);
         _sgFile.baseCount = _sgLastOpenCount; _sgFile.openedAt = Date.now();
         _sgEnsurePerm(h, true);          // minta izin tulis sekarang agar Simpan/Autosave langsung berfungsi
@@ -20428,10 +20449,8 @@ function _sgOpenFromText(text) {
 function sgHandleOpenFile(fileInput) {
   var file = fileInput.files && fileInput.files[0];
   if (!file) return;
-  var reader = new FileReader();
-  reader.onload = function(e) { if (_sgOpenFromText(e.target.result)) _sgSetFile(null); };
-  reader.onerror = function() { if (typeof toast === 'function') toast('⚠ Gagal membaca file', 'err'); };
-  reader.readAsText(file);
+  _sgOpenFromBlob(file).then(function(ok) { if (ok) _sgSetFile(null); })
+    .catch(function(e) { if (typeof toast === 'function') toast('Gagal membaca file: ' + (e && e.message || e), 'err'); });
 }
 
 /* Terapkan objek state project (hasil parse file .sandgis) ke seluruh aplikasi */
@@ -20543,6 +20562,7 @@ function _applyProjectState(data) {
         }
         _shpLayers.push(l);
         if (l.sourceType === 'dxf' && typeof _dxfLayers !== 'undefined') _dxfLayers.push(l);
+        if (l.dxfTexts && l.dxfTexts.length && typeof dxfTxtBuild === 'function') { try { dxfTxtBuild(l); } catch(e) { console.warn('[DXF nama]', e); } }
         if (l.id && String(l.id).indexOf('kmz_') === 0 && typeof _kmzLayers !== 'undefined') _kmzLayers.push(l);
         if (l.sourceType === 'gpkg' && typeof _gpkgLayers !== 'undefined') _gpkgLayers.push(l);
         if (l.sourceType === 'gdb' && typeof _gdbLayers !== 'undefined') _gdbLayers.push(l);
@@ -20556,6 +20576,7 @@ function _applyProjectState(data) {
       _layerOrder = (data.layerOrder || []).filter(function(it){ return it.type !== 'tif'; });
     }
     if (typeof _layerOrderSync === 'function') _layerOrderSync();
+    try { if (typeof dxfSolid2dRestore === 'function') dxfSolid2dRestore(data.dxfSolid2d || { mode: 'off' }); } catch (e) { console.warn('[DXF solid 2D]', e); }
 
     // 9) Segarkan semua panel daftar & legenda
     if (typeof shpUpdateLayerList === 'function') shpUpdateLayerList();
@@ -20629,6 +20650,393 @@ function _applyProjectState(data) {
     if (typeof toast === 'function') toast('⚠ Gagal memuat project: ' + e.message, 'err');
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════
+   v6.8z31 — BERKAS ASLI IKUT TERSIMPAN DI FILE PROJECT
+   • Setiap file yang di-upload (SHP+DBF+PRJ, DXF, DXF besar, KMZ/KML, GPKG, TIF+CLR,
+     foto drone+world file) disimpan utuh di dalam .sandgis (kini paket ZIP berisi
+     project.json + manifest.json + assets/…).
+   • DXF mode besar dan TIF yang dulu "harus diunggah ulang" kini dimuat ulang otomatis
+     dari berkas yang tersimpan, lengkap dengan gaya/pengaturannya.
+   • File project lama (JSON polos) tetap bisa dibuka. Bila tidak ada berkas asli,
+     project tetap disimpan sebagai JSON polos seperti sebelumnya.
+   ══════════════════════════════════════════════════════════════════ */
+var _sgAssets = new Map();            // id -> { id, kind, name, size, parts:[{name, blob}] }
+var _sgAssetOfFile = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+window._sgCollected = new Map();      // aset yang dirujuk saat serialisasi terakhir
+window._sgSnap = [];
+window._sgOpenAssets = null;          // pool aset dari ZIP yang sedang dibuka
+window._sgCurShp = null;
+
+function _sgNewAssetId() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function _sgSafePartName(n, i) {
+  n = String(n || ('berkas' + i)).replace(/[\\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '_');
+  return n.slice(0, 160) || ('berkas' + i);
+}
+/* Daftarkan satu aset dari beberapa Blob/File. key = objek pertama (untuk dedup) */
+function _sgRegAsset(kind, parts, key) {
+  parts = (parts || []).filter(function (p) { return p && p.blob; });
+  if (!parts.length) return null;
+  try { if (key && _sgAssetOfFile && _sgAssetOfFile.has(key)) { var ex = _sgAssets.get(_sgAssetOfFile.get(key)); if (ex) return ex; } } catch (e) {}
+  var used = {}, size = 0;
+  parts.forEach(function (p, i) {
+    var n = _sgSafePartName(p.name, i), k = n, c = 1;
+    while (used[k]) { k = n.replace(/(\.[^.]*)?$/, '_' + (++c) + '$1'); }
+    used[k] = 1; p.name = k; size += (p.blob.size || 0);
+  });
+  var a = { id: _sgNewAssetId(), kind: kind, name: parts[0].name, size: size, parts: parts };
+  _sgAssets.set(a.id, a);
+  try { if (key && _sgAssetOfFile) _sgAssetOfFile.set(key, a.id); } catch (e) {}
+  return a;
+}
+function _sgFromFiles(kind, files) {
+  var fs = (files || []).filter(function (f) { return f && typeof f.size === 'number'; });
+  if (!fs.length) return null;
+  return _sgRegAsset(kind, fs.map(function (f) { return { name: f.name, blob: f }; }), fs[0]);
+}
+function _sgFromShpBuffers(b, baseName) {
+  if (!b || !b.shp) return null;
+  var parts = [{ name: baseName + '.shp', blob: new Blob([b.shp]) }];
+  if (b.dbf) parts.push({ name: baseName + '.dbf', blob: new Blob([b.dbf]) });
+  if (b.prj) parts.push({ name: baseName + '.prj', blob: new Blob([b.prj]) });
+  return _sgRegAsset('shp', parts, null);
+}
+/* Dipanggil di titik "layer ditambahkan": menautkan layer ke berkas sumbernya */
+function _sgTag(l, kind) {
+  try {
+    var a = null;
+    if (kind === 'shp') a = window._sgCurShp;
+    else if (kind === 'kmz') a = _sgFromFiles('kmz', [typeof _kmzFile !== 'undefined' ? _kmzFile : null]);
+    else if (kind === 'gpkg') a = _sgFromFiles('gpkg', [typeof _gpkgFile !== 'undefined' ? _gpkgFile : null]);
+    else if (kind === 'dxf') a = _sgFromFiles('dxf', [typeof _dxfFile !== 'undefined' ? _dxfFile : null]);
+    else if (kind === 'dxfbig') a = _sgFromFiles('dxf', [l && l._srcFile]);
+    else if (kind === 'tif') a = _sgFromFiles('tif', [typeof _tifFile !== 'undefined' ? _tifFile : null, typeof _tifClrFile !== 'undefined' ? _tifClrFile : null]);
+    else if (kind === 'png') a = _sgFromFiles('png', [typeof _pngImgFile !== 'undefined' ? _pngImgFile : null, typeof _pngWfFile !== 'undefined' ? _pngWfFile : null, typeof _pngPrjFile !== 'undefined' ? _pngPrjFile : null]);
+    if (a && l) l._srcAsset = a.id;
+  } catch (e) { console.warn('[SandGIS aset]', e); }
+  return l;
+}
+function _sgMark(id) {
+  if (!id) return;
+  var a = _sgAssets.get(id);
+  if (a) window._sgCollected.set(id, a); else window._sgMissingAsset = true;
+}
+function _sgFileFromAsset(a, i) {
+  var p = a && a.parts && a.parts[i]; if (!p) return null;
+  try { return new File([p.blob], p.name, { type: p.blob.type || 'application/octet-stream' }); }
+  catch (e) { var b = p.blob; b.name = p.name; return b; }
+}
+
+/* ── tangkap SHP: buffer (shp/dbf/prj) dibaca di shpReadEntry lalu diparse di sini ── */
+var _sgOrigShpParse = shpParseAndRender;
+shpParseAndRender = function (buffers, baseName, callback) {
+  try { window._sgCurShp = _sgFromShpBuffers(buffers, baseName); } catch (e) { window._sgCurShp = null; }
+  return _sgOrigShpParse.apply(this, arguments);
+};
+
+/* ── simpan: sisipkan rujukan aset ke tiap layer ── */
+var _sgOrigShpStrip = _shpStripForSave;
+_shpStripForSave = function (l) {
+  var r = _sgOrigShpStrip(l);
+  if (l && l._srcAsset) { r.srcAsset = l._srcAsset; _sgMark(l._srcAsset); }
+  return r;
+};
+var _sgOrigCollect = _collectProjectState;
+_collectProjectState = function () {
+  var st = _sgOrigCollect.apply(this, arguments);
+  try {
+    var shps = (typeof _shpLayers !== 'undefined') ? _shpLayers : [];
+    var bigs = shps.filter(function (l) { return l.isBig; });
+    // DXF besar (mode tile): gaya + rujukan berkas. Geometrinya dimuat ulang dari berkas aslinya.
+    st.bigLayers = bigs.filter(function (l) { return l._srcAsset; }).map(function (l) {
+      var r = _sgOrigShpStrip(l);
+      r.features = [];
+      r.srcAsset = l._srcAsset; r.crs = l._crs || null; r.oldId = l.id;
+      _sgMark(l._srcAsset);
+      return r;
+    });
+    st.bigLayersNotSaved = bigs.filter(function (l) { return !l._srcAsset; }).map(function (l) { return l.name; });
+    // TIF: rujukan berkas (urutan sama dengan tifMeta)
+    var tifs = (typeof _tifLayers !== 'undefined') ? _tifLayers : [];
+    var allTifHaveSrc = true;
+    (st.tifMeta || []).forEach(function (m, i) {
+      var l = tifs[i];
+      if (l && l._srcAsset) { m.srcAsset = l._srcAsset; m.oldId = l.id; _sgMark(l._srcAsset); } else allTifHaveSrc = false;
+    });
+    st.hasTifLayers = tifs.length > 0 && !allTifHaveSrc;
+    // Foto drone (PNG/JPG + world file)
+    st.pngLayers = (window._pngDroneLayers || []).filter(function (e) { return e._srcAsset; }).map(function (e) {
+      _sgMark(e._srcAsset);
+      return { oldId: e.id, name: e.name, opacity: e.opacity, visible: e.visible !== false, srcAsset: e._srcAsset };
+    });
+    // Urutan layer lengkap (termasuk TIF/foto drone/DXF besar) agar bisa dipulihkan setelah dimuat ulang
+    st.layerOrderFull = (typeof _layerOrder !== 'undefined' ? _layerOrder : []).map(function (it) { return { type: it.type, id: it.id }; });
+  } catch (e) { console.warn('[SandGIS aset] collect', e); }
+  return st;
+};
+
+/* ── buka: pulihkan rujukan aset + muat ulang layer berat dari berkas tersimpan ── */
+var _sgHeavyChain = Promise.resolve();
+window._sgAssetsReady = Promise.resolve();
+
+function _sgAidb() {
+  return new Promise(function (res, rej) {
+    if (!window.indexedDB) return rej(new Error('IndexedDB tidak tersedia'));
+    var r = indexedDB.open('sandgis-assets', 1);
+    r.onupgradeneeded = function () { try { r.result.createObjectStore('a'); } catch (e) {} };
+    r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+  });
+}
+function _sgIdbGet(id) {
+  return _sgAidb().then(function (db) {
+    return new Promise(function (res) {
+      var q = db.transaction('a', 'readonly').objectStore('a').get(id);
+      q.onsuccess = function () { db.close(); res(q.result || null); }; q.onerror = function () { db.close(); res(null); };
+    });
+  }).catch(function () { return null; });
+}
+async function _sgGetAsset(id, pool) {
+  if (!id) return null;
+  if (pool && pool.get(id)) { var p = pool.get(id); _sgAssets.set(id, p); return p; }
+  if (_sgAssets.get(id)) return _sgAssets.get(id);
+  var rec = await _sgIdbGet(id);
+  if (rec && rec.parts) { rec._inIdb = true; _sgAssets.set(id, rec); return rec; }
+  return null;
+}
+/* Simpan salinan aset ke IndexedDB (agar "Pulihkan autosave" juga membawa berkasnya). Dibatasi 250 MB. */
+async function _sgPersistAssets(snap) {
+  var total = snap.reduce(function (s, a) { return s + (a.size || 0); }, 0);
+  if (total > 250 * 1048576) return;
+  var db = await _sgAidb();
+  await new Promise(function (res) {
+    var tx = db.transaction('a', 'readwrite'), st = tx.objectStore('a'), keep = {};
+    snap.forEach(function (a) { keep[a.id] = 1; if (!a._inIdb) { try { st.put({ id: a.id, kind: a.kind, name: a.name, size: a.size, parts: a.parts }, a.id); a._inIdb = true; } catch (e) {} } });
+    var q = st.getAllKeys();
+    q.onsuccess = function () { (q.result || []).forEach(function (k) { if (!keep[k]) st.delete(k); }); };
+    tx.oncomplete = function () { db.close(); res(); };
+    tx.onerror = tx.onabort = function () { snap.forEach(function (a) { a._inIdb = false; }); db.close(); res(); };
+  });
+}
+var _sgPersistTimer = null;
+window._sgPersistSoon = function () {
+  clearTimeout(_sgPersistTimer);
+  _sgPersistTimer = setTimeout(function () { _sgPersistAssets(window._sgSnap || []).catch(function (e) { console.warn('[SandGIS aset] IDB', e); }); }, 1500);
+};
+
+function _sgWait(cond, ms) {
+  return new Promise(function (res) {
+    var t0 = Date.now();
+    (function tick() {
+      var ok = false; try { ok = cond(); } catch (e) {}
+      if (ok) return res(true);
+      if (Date.now() - t0 > ms) return res(false);
+      setTimeout(tick, 250);
+    })();
+  });
+}
+function _sgById(id) { return document.getElementById(id); }
+
+async function _sgRestoreTif(m, pool) {
+  var a = await _sgGetAsset(m.srcAsset, pool); if (!a) return { ok: false, why: 'berkas TIF tidak ada di project' };
+  var f = _sgFileFromAsset(a, 0), clr = a.parts[1] ? _sgFileFromAsset(a, 1) : null, before = _tifLayers.length;
+  _tifFile = f; _tifClrFile = clr;
+  tifLoadFile();
+  var ok = await _sgWait(function () { return _tifLayers.length > before; }, 10 * 60 * 1000);
+  if (!ok) return { ok: false, why: 'TIF gagal dimuat' };
+  var nl = _tifLayers[_tifLayers.length - 1]; nl._srcAsset = a.id;
+  return { ok: true, oldId: m.oldId, newId: nl.id, type: 'tif' };
+}
+async function _sgRestoreBig(rec, pool) {
+  var a = await _sgGetAsset(rec.srcAsset, pool); if (!a) return { ok: false, why: 'berkas DXF tidak ada di project' };
+  var f = _sgFileFromAsset(a, 0), c = rec.crs || { mode: 'wgs84' };
+  var sel = _sgById('dxf-crs-select'), zn = _sgById('dxf-utm-zone');
+  if (sel) sel.value = (c.mode === 'wgs84') ? 'wgs84' : (c.south ? 'utm-s' : 'utm-n');
+  if (zn && c.zone) zn.value = String(c.zone);
+  var before = _shpLayers.length;
+  _dxfFile = f;
+  dxfLoadBig();
+  var ok = await _sgWait(function () { return _shpLayers.some(function (x) { return x._srcFile === f; }) || !_dxfBigJob; }, 30 * 60 * 1000);
+  var nl = _shpLayers.filter(function (x) { return x._srcFile === f; })[0];
+  if (!ok || !nl) return { ok: false, why: 'DXF besar gagal dimuat' };
+  nl._srcAsset = a.id;
+  // gaya & pengaturan tersimpan
+  ['name', 'color', 'weight', 'opacity', 'lineStyle', 'fillStyle', 'fillOpacity', 'fillBaseColor', 'cadColors', 'legendName', 'legendHidden', 'labelVisible', 'labelFontSize', 'labelColor', 'labelField'].forEach(function (k) {
+    if (rec[k] !== undefined && rec[k] !== null) nl[k] = rec[k];
+  });
+  try {
+    if (rec.cadLayers && nl.cadLayers && rec.subVis) {
+      var vis = {}; rec.cadLayers.forEach(function (c2, i) { if (c2 && c2.name != null) vis[c2.name] = rec.subVis[i]; });
+      nl.cadLayers.forEach(function (c2, i) { if (c2 && vis[c2.name] !== undefined) nl.subVis[i] = vis[c2.name]; });
+    }
+    if (nl.layer && nl.layer.applyStyle) nl.layer.applyStyle();
+    if (rec.layerVisible === false && _map && nl.layer && _map.hasLayer(nl.layer)) _map.removeLayer(nl.layer);
+  } catch (e) { console.warn('[SandGIS aset] gaya DXF besar', e); }
+  return { ok: true, oldId: rec.oldId, newId: nl.id, type: 'shp' };
+}
+async function _sgRestorePng(rec, pool) {
+  var a = await _sgGetAsset(rec.srcAsset, pool); if (!a) return { ok: false, why: 'berkas foto tidak ada di project' };
+  var before = (window._pngDroneLayers || []).length;
+  _pngImgFile = _sgFileFromAsset(a, 0); _pngWfFile = _sgFileFromAsset(a, 1); _pngPrjFile = a.parts[2] ? _sgFileFromAsset(a, 2) : null;
+  pngLoadFile();
+  var ok = await _sgWait(function () { return (window._pngDroneLayers || []).length > before; }, 10 * 60 * 1000);
+  if (!ok) return { ok: false, why: 'foto drone gagal dimuat' };
+  var e = window._pngDroneLayers[window._pngDroneLayers.length - 1]; e._srcAsset = a.id;
+  try {
+    if (rec.opacity != null) { e.opacity = rec.opacity; if (e.overlay && e.overlay.setOpacity) e.overlay.setOpacity(rec.opacity / 100); }
+    if (rec.visible === false && _map && e.overlay) { _map.removeLayer(e.overlay); e.visible = false; }
+  } catch (x) {}
+  return { ok: true, oldId: rec.oldId, newId: e.id, type: 'png' };
+}
+
+async function _sgRunHeavy(data, pool) {
+  var jobs = [];
+  (data.bigLayers || []).forEach(function (r) { jobs.push({ k: 'big', r: r }); });
+  (data.tifMeta || []).forEach(function (m) { if (m.srcAsset) jobs.push({ k: 'tif', r: m }); });
+  (data.pngLayers || []).forEach(function (r) { jobs.push({ k: 'png', r: r }); });
+  if (!jobs.length) return;
+  var idMap = {}, bad = [], saveView = data.view;
+  if (typeof toast === 'function') toast('⏳ Memuat ulang ' + jobs.length + ' layer berat dari berkas yang tersimpan…', 'ok');
+  for (var i = 0; i < jobs.length; i++) {
+    var j = jobs[i], r;
+    try {
+      r = (j.k === 'big') ? await _sgRestoreBig(j.r, pool) : (j.k === 'tif') ? await _sgRestoreTif(j.r, pool) : await _sgRestorePng(j.r, pool);
+    } catch (e) { console.warn('[SandGIS aset] pulihkan', j.k, e); r = { ok: false, why: String(e && e.message || e) }; }
+    if (r && r.ok) idMap[r.type + ':' + r.oldId] = r.newId; else bad.push((j.r.name || j.k) + ' — ' + (r && r.why || 'gagal'));
+  }
+  try {   // urutan tampilan layer (id layer berat berganti saat dimuat ulang)
+    if (data.layerOrderFull && data.layerOrderFull.length && typeof _layerOrderRestore === 'function') {
+      _layerOrderRestore(data.layerOrderFull.map(function (it) { var nid = idMap[it.type + ':' + it.id]; return { type: it.type, id: nid || it.id }; }));
+    }
+    if (typeof _layerOrderSync === 'function') _layerOrderSync();
+    if (typeof shpUpdateLayerList === 'function') shpUpdateLayerList();
+    if (typeof dxfUpdateLayerList === 'function') dxfUpdateLayerList();
+    if (typeof tifUpdateLayerList === 'function') tifUpdateLayerList();
+    if (typeof pngRenderLayerList === 'function') pngRenderLayerList();
+    if (typeof petaRenderLayerOrderList === 'function') petaRenderLayerOrderList();
+    var note = _sgById('tif-restore-note'); if (note && !bad.length) note.remove();
+    if (_map && saveView && saveView.center) _map.setView(saveView.center, saveView.zoom || 5, { animate: false });
+  } catch (e) { console.warn('[SandGIS aset] urutan', e); }
+  if (typeof window._persist === 'function') { try { window._persist(); } catch (e) {} }
+  if (typeof toast === 'function') {
+    if (bad.length) toast('⚠ Sebagian layer berat tidak bisa dimuat: ' + bad.join('; '), 'warn');
+    else toast('✓ Layer berat (DXF besar/TIF/foto) dipulihkan dari berkas project', 'ok');
+  }
+}
+
+var _sgOrigApply = _applyProjectState;
+_applyProjectState = function (data) {
+  var pool = window._sgOpenAssets;
+  var r = _sgOrigApply.apply(this, arguments);
+  try {
+    if (!data) return r;
+    var multi = !!window._sgMulti, idx = multi ? (window._sgApplyIdx = (window._sgApplyIdx || 0) + 1) - 1 : 0;
+    var runHeavy = !multi || idx === (window._sgMultiActive || 0);
+    // 1) tautkan layer yang sudah dipulihkan (SHP/DXF/KMZ/GPKG) ke aset-nya agar ikut tersimpan lagi
+    var ids = [];
+    (typeof _shpLayers !== 'undefined' ? _shpLayers : []).forEach(function (l) { if (l.srcAsset) { l._srcAsset = l.srcAsset; ids.push(l.srcAsset); } });
+    // 2) susun antrian layer berat
+    var heavyIds = [];
+    (data.bigLayers || []).forEach(function (x) { if (x.srcAsset) heavyIds.push(x.srcAsset); });
+    (data.tifMeta || []).forEach(function (x) { if (x.srcAsset) heavyIds.push(x.srcAsset); });
+    (data.pngLayers || []).forEach(function (x) { if (x.srcAsset) heavyIds.push(x.srcAsset); });
+    var allIds = ids.concat(heavyIds);
+    if (!allIds.length) return r;
+    var ready = Promise.all(allIds.map(function (id) { return _sgGetAsset(id, pool); }));
+    window._sgAssetsReady = Promise.all([window._sgAssetsReady, ready]);
+    if (heavyIds.length) {
+      if (runHeavy) _sgHeavyChain = _sgHeavyChain.then(function () { return ready; }).then(function () { return _sgRunHeavy(data, pool); }).catch(function (e) { console.warn('[SandGIS aset]', e); });
+      else if (typeof toast === 'function') setTimeout(function () { toast('⚠ Layer berat (DXF besar/TIF) di peta tambahan tidak dimuat otomatis — berkas tetap ada di file project', 'warn'); }, 800);
+    }
+  } catch (e) { console.warn('[SandGIS aset] apply', e); }
+  return r;
+};
+
+/* ── kemas ke file project: ZIP bila ada berkas asli, JSON polos bila tidak ── */
+async function _sgPackProject(json) {
+  try { await window._sgAssetsReady; } catch (e) {}
+  var assets = (window._sgSnap || []).filter(Boolean);
+  if (!assets.length || typeof JSZip === 'undefined') return new Blob([json], { type: 'application/json' });
+  var zip = new JSZip(), man = { format: 'sandgis-zip', version: 1, savedAt: new Date().toISOString(), assets: [] };
+  zip.file('project.json', json, { compression: 'DEFLATE', compressionOptions: { level: 4 } });
+  assets.forEach(function (a) {
+    var e = { id: a.id, kind: a.kind, name: a.name, parts: [] };
+    a.parts.forEach(function (p) {
+      var path = 'assets/' + a.id + '/' + p.name;
+      var store = /\.(tif|tiff|zip|kmz|gpkg|png|jpe?g|jp2|webp)$/i.test(p.name) || (p.blob.size > 120 * 1048576);
+      zip.file(path, p.blob, store ? { compression: 'STORE' } : { compression: 'DEFLATE', compressionOptions: { level: 3 } });
+      e.parts.push({ name: p.name, path: path, size: p.blob.size });
+    });
+    man.assets.push(e);
+  });
+  zip.file('manifest.json', JSON.stringify(man), { compression: 'DEFLATE' });
+  return zip.generateAsync({ type: 'blob', streamFiles: true, mimeType: 'application/octet-stream' });
+}
+/* Buka dari File/Blob: ZIP baru atau JSON lama (otomatis dikenali) */
+async function _sgOpenFromBlob(file) {
+  var head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    if (typeof JSZip === 'undefined') { if (typeof toast === 'function') toast('❌ Pustaka JSZip belum dimuat — cek koneksi lalu coba lagi', 'err'); return false; }
+    var zip;
+    try { zip = await JSZip.loadAsync(file); }
+    catch (e) { if (typeof toast === 'function') toast('❌ File project rusak / bukan paket SandGIS: ' + (e && e.message || e), 'err'); return false; }
+    var pj = zip.file('project.json');
+    if (!pj) { if (typeof toast === 'function') toast('❌ Paket tidak berisi project.json', 'err'); return false; }
+    var text = await pj.async('string'), pool = new Map();
+    try {
+      var mf = zip.file('manifest.json'), man = mf ? JSON.parse(await mf.async('string')) : { assets: [] };
+      for (var i = 0; i < (man.assets || []).length; i++) {
+        var a = man.assets[i], parts = [], size = 0;
+        for (var k = 0; k < a.parts.length; k++) {
+          var ze = zip.file(a.parts[k].path); if (!ze) continue;
+          var b = await ze.async('blob'); parts.push({ name: a.parts[k].name, blob: b }); size += b.size;
+        }
+        if (parts.length) pool.set(a.id, { id: a.id, kind: a.kind, name: a.name, size: size, parts: parts });
+      }
+    } catch (e) { console.warn('[SandGIS aset] manifest', e); }
+    window._sgOpenAssets = pool;
+    try { return _sgOpenFromText(text); } finally { window._sgOpenAssets = null; }
+  }
+  return _sgOpenFromText(await file.text());
+}
+
+/* ── dialog daftar berkas terlampir ── */
+function _sgDownloadBlob(blob, name) {
+  var url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click();
+  setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(url); }, 4000);
+}
+function _sgFmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+window.sgAssetsDialog = function () {
+  var live = {};
+  (typeof _shpLayers !== 'undefined' ? _shpLayers : []).forEach(function (l) { if (l._srcAsset) (live[l._srcAsset] = live[l._srcAsset] || []).push(l.name); });
+  (typeof _tifLayers !== 'undefined' ? _tifLayers : []).forEach(function (l) { if (l._srcAsset) (live[l._srcAsset] = live[l._srcAsset] || []).push(l.name); });
+  (window._pngDroneLayers || []).forEach(function (l) { if (l._srcAsset) (live[l._srcAsset] = live[l._srcAsset] || []).push(l.name); });
+  var ids = Object.keys(live).filter(function (id) { return _sgAssets.get(id); });
+  var old = _sgById('sg-assets-dlg'); if (old) old.remove();
+  var box = document.createElement('div'); box.id = 'sg-assets-dlg';
+  box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px';
+  var card = document.createElement('div');
+  card.style.cssText = 'background:var(--card,#1b1f27);color:var(--txt,#e8e8e8);border:1px solid var(--brd2,#444);border-radius:12px;max-width:560px;width:100%;max-height:80vh;overflow:auto;padding:16px;font:13px/1.45 var(--ui,Arial,sans-serif)';
+  var tot = ids.reduce(function (s, id) { return s + _sgAssets.get(id).size; }, 0);
+  var h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:15px">Berkas asli di dalam project</b><button id="sg-assets-x" style="cursor:pointer;border:0;background:transparent;color:inherit;font-size:18px">✕</button></div>';
+  h += '<div style="opacity:.75;margin-bottom:10px">' + ids.length + ' berkas · ' + _sgFmtSize(tot) + ' — ikut tersimpan di file .sandgis dan dipakai saat project dibuka lagi.</div>';
+  if (!ids.length) h += '<div style="opacity:.7">Belum ada berkas asli. Berkas yang di-upload setelah versi ini akan otomatis ikut disimpan.</div>';
+  ids.forEach(function (id) {
+    var a = _sgAssets.get(id);
+    h += '<div style="border:1px solid var(--brd2,#444);border-radius:8px;padding:8px 10px;margin-bottom:6px"><div><b>' + String(a.name).replace(/</g, '&lt;') + '</b> <span style="opacity:.65">· ' + a.kind.toUpperCase() + ' · ' + _sgFmtSize(a.size) + '</span></div>';
+    h += '<div style="opacity:.65;font-size:11.5px;margin:2px 0 6px">Layer: ' + live[id].join(', ').replace(/</g, '&lt;') + '</div>';
+    a.parts.forEach(function (p, i) { h += '<button data-a="' + id + '" data-p="' + i + '" class="sg-as-dl" style="cursor:pointer;margin:0 6px 4px 0;padding:3px 9px;border-radius:6px;border:1px solid var(--brd2,#555);background:transparent;color:inherit;font-size:11.5px">⬇ ' + String(p.name).replace(/</g, '&lt;') + '</button>'; });
+    h += '</div>';
+  });
+  card.innerHTML = h; box.appendChild(card); document.body.appendChild(box);
+  box.addEventListener('click', function (e) {
+    if (e.target === box || e.target.id === 'sg-assets-x') { box.remove(); return; }
+    var b = e.target.closest && e.target.closest('.sg-as-dl'); if (!b) return;
+    var a = _sgAssets.get(b.getAttribute('data-a')), p = a && a.parts[+b.getAttribute('data-p')];
+    if (p) _sgDownloadBlob(p.blob, p.name);
+  });
+};
+
 
 /* ─── Wizard Pemetaan (2 langkah): Input Lokasi → Lihat Peta ───── */
 function petaWizGoto(step, silent) {
@@ -21656,6 +22064,7 @@ function genSyncShpFromMain() {
   if (!_genMap || typeof _shpLayers === 'undefined') return;
   var needRebuild = false;
   _shpLayers.forEach(function(l) {
+    try { if (typeof dxfTxtGenSyncOne === 'function') dxfTxtGenSyncOne(l); } catch (e3) {}
     var gl = _genShpLayers[l.id];
     var vis = _genShpMainVisible(l);
     if (l.layer) l.layerVisible = vis;
@@ -21712,6 +22121,7 @@ function genInit() {
   _genMarkerLayers = {};
   _genShpLayers = {};
   _genShpLabelLayers = {};
+  window._genDxfTxt = {};
   _genTifLayers = {};
   _genTifMosaicLayer = null;
   _genLoad(); // muat preferensi (termasuk ukuran kertas) DULU, sebelum peta dibuat & di-fit
@@ -22056,6 +22466,7 @@ function genInit() {
         if (genLabelLayer) { genLabelLayer.addTo(_genMap); _genShpLabelLayers[l.id] = genLabelLayer; }
       } catch (e2) { console.warn('[Layout] label SHP gagal:', l.name, e2); }
     }
+    try { if (typeof dxfTxtGenSyncOne === 'function') dxfTxtGenSyncOne(l); } catch (e3) {}
     try {
       var b = leafletLayer.getBounds();
       if (b.isValid()) { fitTargets.push([b.getSouthWest().lat, b.getSouthWest().lng]); fitTargets.push([b.getNorthEast().lat, b.getNorthEast().lng]); }
@@ -24510,6 +24921,12 @@ function _genMainMapVectorDraw(ctx, map) {
         });
       });
     }
+    // Nama / teks DXF (v6.8z29)
+    try {
+      if (l.dxfTexts && l.dxfTexts.length && typeof dxfTxtDrawCanvas === 'function') {
+        dxfTxtDrawCanvas(l, ctx, function(la, ln) { return (typeof ll2c === 'function') ? ll2c(la, ln) : map.latLngToContainerPoint(L.latLng(la, ln)); });
+      }
+    } catch (eT) {}
   }
 
   /* Helper — gambar satu garis manual ke canvas */
@@ -37242,7 +37659,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
       items.push({r:[[a[3],a[4],a[2]],[b[3],b[4],b[2]],[c[3],c[4],c[2]],[a[3],a[4],a[2]]],c:rgb}); kept++; } });
   return {n:kept,pts:pts.length,thr:thr,capped:capped,cap:capN};
 }
-async function _t3dBuildSolid(progress) {
+async function _t3dBuildSolid(progress, opts) {
   var items=[], LIM=_T3D_SOLID_LIM, typeInfo={}, _noFaceBig=[], _noFaceSmall=[];
   var _ls=(typeof _shpLayers!=='undefined'?_shpLayers:[]);
   for (var bi=0; bi<_ls.length; bi++) {
@@ -37268,7 +37685,7 @@ async function _t3dBuildSolid(progress) {
   /* v6.8x: kolam buatan (menu Buat Kolam) → mesh eksak: lereng planar + lantai */
   var _meshN=items.length, _pondN=0, _pondItemStart=items.length, _fillN=0, _clines=[];
   var _gradedTerrain=!!(_t3d.demSrc==='dem-dxf' && typeof _t3dDem!=='undefined' && _t3dDem && _t3dDem.FZ);   /* v6.8z6: medan sudah ditimbun/digali oleh DEM kolam → tanggul solid lama tidak diperlukan */
-  if (typeof _pondPrepFill==='function') { for (var _pi=0; _pi<_ls.length; _pi++) { var _pl=_ls[_pi]; if (_t3dLayerVisible(_pl) && !_pl.isBig && _isPondLayer(_pl)) { if (_gradedTerrain) _pl._pondFill=[]; else await _pondPrepFill(_pl); } } }
+  if (typeof _pondPrepFill==='function') { for (var _pi=0; _pi<_ls.length; _pi++) { var _pl=_ls[_pi]; if (_t3dLayerVisible(_pl) && !_pl.isBig && _isPondLayer(_pl)) { if (_gradedTerrain || (opts && opts.itemsOnly)) _pl._pondFill=[]; else await _pondPrepFill(_pl); } } }
   if (typeof _pondFacesOfLayer==='function') _ls.forEach(function(l){
     if (!_t3dLayerVisible(l) || l.isBig || items.length>=LIM) return;
     var rgbp=_t3dHex2Rgb(l.color||l.fillBaseColor);
@@ -37291,6 +37708,7 @@ async function _t3dBuildSolid(progress) {
   }
   if (_pondN) { _t3d._solidTypes=_t3d._solidTypes||{}; _t3d._solidTypes['kolam']=_pondN; _t3d._solidTypes['tanggul']=_fillN; }
   if (!items.length) return null;
+  if (opts && opts.itemsOnly) return { items: items };   /* v6.8z30: peta 2D hanya butuh segitiga (lon,lat,z), bukan buffer WebGL */
   var MC=maplibregl.MercatorCoordinate, f0=items[0].r[0];
   var o=MC.fromLngLat({lng:f0[0],lat:f0[1]},0), unit=o.meterInMercatorCoordinateUnits();
   var pos=[], col=[], nor=[], edge=[], tris=0, samp=[], pondTriStart=-1;
@@ -45616,6 +46034,579 @@ var SGI_MAP = {
   if (typeof _close === 'function') window.closeTerrain3D = function() { R.on = false; clearMarkers(); R.map = null; R.grid = null; if (_tm) { clearTimeout(_tm); _tm = null; } syncUi(); return _close.apply(this, arguments); };
   syncUi();
   R.sim = { buildGrid:buildGrid, analyse:analyse, buildNet:buildNet, buildPonds:buildPonds, netGeo:netGeo, trailGeo:trailGeo, toLL:toLL, step:step, spawn:spawn, initParticles:initParticles, bil:bil, nk:nk, activeCount:activeCount, alloc:alloc, levelNow:levelNow };
+})();
+</script>
+<script id="sg-dxf-names">
+/* ══════════════════════════════════════════════════════════════════
+   v6.8z29 — NAMA / TEKS PADA DXF
+   Tiap layer DXF bisa diberi satu atau beberapa nama (ketik sendiri):
+   • posisi awal = tengah DXF, bisa digeser langsung di peta (drag)
+   • ukuran, warna, tebal bisa diubah; teks bisa diedit ulang
+   • bisa dihapus; semua langkah bisa di-Undo/Redo (Ctrl+Z / Ctrl+Y)
+   • ikut tersimpan di file .sandgis, tampil di Layout & hasil ekspor PNG/PDF
+   Data: layerObj.dxfTexts = [{id,text,lat,lng,size,color,bold}]
+   ══════════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  var reg = [];            /* layer DXF yang punya nama (untuk sinkron tampil/sembunyi) */
+  var syncT = null, uid = 0;
+  window._genDxfTxt = window._genDxfTxt || {};   /* id layer -> layerGroup di peta Layout */
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function layers(){ return (typeof _shpLayers !== 'undefined' && _shpLayers) || []; }
+  function byId(id){ return layers().find(function(x){ return x.id === id; }); }
+  function toastS(m, t){ try{ if(typeof toast === 'function') toast(m, t || 'ok'); }catch(e){} }
+  function hist(label, u, r){ try{ if(typeof sgHistPush === 'function') sgHistPush(label, u, r); }catch(e){} }
+  function newId(){ return 'dt_' + Date.now().toString(36) + '_' + (uid++); }
+  function safeCol(c){ return /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#ffffff'; }
+  function isDark(hex){
+    var m = /^#([0-9a-f]{6})$/i.exec(hex || ''); if(!m) return false;
+    var n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 110;
+  }
+  function halo(col){
+    var c = isDark(col) ? '255,255,255,.9' : '0,0,0,.85';
+    return '-1px -1px 0 rgba('+c+'),1px -1px 0 rgba('+c+'),-1px 1px 0 rgba('+c+'),1px 1px 0 rgba('+c+')';
+  }
+
+  /* ── titik tengah DXF (mode biasa maupun mode tile/besar) ── */
+  function featBounds(l){
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    function walk(c){
+      if(!c || !c.length) return;
+      if(typeof c[0] === 'number'){
+        if(c[0] < minX) minX = c[0]; if(c[0] > maxX) maxX = c[0];
+        if(c[1] < minY) minY = c[1]; if(c[1] > maxY) maxY = c[1];
+      } else for(var i = 0; i < c.length; i++) walk(c[i]);
+    }
+    (l.features || []).forEach(function(f){ if(f && f.geometry && f.geometry.coordinates) walk(f.geometry.coordinates); });
+    return isFinite(minX) ? L.latLngBounds([[minY, minX], [maxY, maxX]]) : null;
+  }
+  function center(l){
+    try{ if(l.fitBounds && l.fitBounds.isValid && l.fitBounds.isValid()) return l.fitBounds.getCenter(); }catch(e){}
+    try{ if(l.layer && typeof l.layer.getBounds === 'function'){ var b = l.layer.getBounds(); if(b && b.isValid()) return b.getCenter(); } }catch(e){}
+    var fb = featBounds(l); if(fb) return fb.getCenter();
+    return (typeof _map !== 'undefined' && _map) ? _map.getCenter() : L.latLng(0, 0);
+  }
+
+  /* ── ikon teks di peta ── */
+  function icon(t){
+    var sz = Math.max(4, +t.size || 18), col = safeCol(t.color), fw = (t.bold === false) ? '400' : '700';
+    return L.divIcon({ className: '', iconSize: [1, 1], iconAnchor: [0, 0],
+      html: '<div style="font-family:Arial,sans-serif;font-size:' + sz + 'px;font-weight:' + fw + ';color:' + col +
+            ';text-shadow:' + halo(col) + ';white-space:nowrap;line-height:1.15;cursor:move;transform:translate(-50%,-50%);display:inline-block">' +
+            esc(t.text) + '</div>' });
+  }
+
+  /* ── tampil / sembunyi mengikuti layer DXF-nya ── */
+  function sync(l){
+    try{
+      if(typeof _map === 'undefined' || !_map || !l._txtGroup) return;
+      var want = layers().indexOf(l) >= 0 && !!l.layer && _map.hasLayer(l.layer) && !!(l.dxfTexts && l.dxfTexts.length);
+      var on = _map.hasLayer(l._txtGroup);
+      if(want && !on) l._txtGroup.addTo(_map);
+      else if(!want && on) _map.removeLayer(l._txtGroup);
+    }catch(e){}
+  }
+  function syncAll(){ reg.slice().forEach(sync); }
+  function hook(){
+    try{
+      if(typeof _map !== 'undefined' && _map && !_map._sgDxfTxtHook){
+        _map._sgDxfTxtHook = true;
+        _map.on('layeradd layerremove', function(e){
+          if(e && e.layer && e.layer._url) return;
+          clearTimeout(syncT); syncT = setTimeout(syncAll, 80);
+        });
+      }
+    }catch(e){}
+  }
+  setInterval(hook, 1000); hook();
+
+  /* ── marker ── */
+  function ensureGroup(l){
+    if(!l._txtGroup){ l._txtGroup = L.layerGroup(); l._txtMk = {}; }
+    if(reg.indexOf(l) < 0) reg.push(l);
+  }
+  function mkMarker(l, t){
+    var m = L.marker([t.lat, t.lng], { icon: icon(t), draggable: true, zIndexOffset: 700, keyboard: false,
+      title: 'Geser untuk memindah · klik untuk edit' });
+    var before = null;
+    m.on('dragstart', function(){ before = { lat: t.lat, lng: t.lng }; try{ _map.closePopup(); }catch(e){} });
+    m.on('dragend', function(e){
+      var ll = e.target.getLatLng(), b = before || { lat: t.lat, lng: t.lng }, a = { lat: ll.lat, lng: ll.lng };
+      before = null; t.lat = a.lat; t.lng = a.lng;
+      hist('Geser nama DXF', function(){ apply(l, t, b); }, function(){ apply(l, t, a); });
+      changed(l, 'drag');
+    });
+    m.on('click', function(){ openEditor(l, t); });
+    return m;
+  }
+  function addMarker(l, t){ ensureGroup(l); var m = mkMarker(l, t); l._txtMk[t.id] = m; l._txtGroup.addLayer(m); }
+  function removeMarker(l, t){
+    var m = l._txtMk && l._txtMk[t.id];
+    if(m){ try{ l._txtGroup.removeLayer(m); }catch(e){} delete l._txtMk[t.id]; }
+  }
+  function build(l){
+    if(l._txtGroup){ try{ if(typeof _map !== 'undefined' && _map) _map.removeLayer(l._txtGroup); }catch(e){} l._txtGroup = null; l._txtMk = null; }
+    if(!l.dxfTexts || !l.dxfTexts.length) return;
+    ensureGroup(l);
+    l.dxfTexts.forEach(function(t){ if(!t.id) t.id = newId(); addMarker(l, t); });
+    sync(l);
+  }
+
+  /* ── perubahan data ── */
+  function changed(l, src){
+    if(src !== 'panel') mountOne(l);
+    try{ if(typeof genSyncSoon === 'function') genSyncSoon(); }catch(e){}
+  }
+  function apply(l, t, props){
+    Object.keys(props).forEach(function(k){ t[k] = props[k]; });
+    var m = l._txtMk && l._txtMk[t.id];
+    if(m){ m.setIcon(icon(t)); m.setLatLng([t.lat, t.lng]); }
+    changed(l, 'hist');
+  }
+  function rm(l, t){
+    var i = l.dxfTexts.indexOf(t); if(i >= 0) l.dxfTexts.splice(i, 1);
+    removeMarker(l, t);
+    try{ _map.closePopup(); }catch(e){}
+    sync(l); changed(l, 'hist');
+  }
+  function addBack(l, t, idx){
+    if(l.dxfTexts.indexOf(t) >= 0) return;
+    l.dxfTexts.splice(Math.min(idx, l.dxfTexts.length), 0, t);
+    addMarker(l, t); sync(l); changed(l, 'hist');
+  }
+  function delText(l, t){
+    var idx = l.dxfTexts.indexOf(t); if(idx < 0) return;
+    rm(l, t);
+    hist('Hapus nama DXF', function(){ addBack(l, t, idx); }, function(){ rm(l, t); });
+    toastS('Nama "' + t.text + '" dihapus (Ctrl+Z untuk mengembalikan)', 'ok');
+  }
+
+  /* ── editor (dipakai di popup peta & di panel layer DXF) ── */
+  function editor(l, t, src){
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'font-family:var(--ui);font-size:11px;color:var(--txt);display:flex;flex-direction:column;gap:7px;padding:' + (src === 'popup' ? '11px 12px' : '0');
+    var before = null;
+    function snap(){ return { text: t.text, size: t.size, color: t.color, bold: t.bold }; }
+    function ensureBefore(){ if(!before) before = snap(); }
+    function live(){ var m = l._txtMk && l._txtMk[t.id]; if(m) m.setIcon(icon(t)); try{ if(typeof genSyncSoon === 'function') genSyncSoon(); }catch(e){} }
+    function commit(label){
+      if(!before) return;
+      var a = snap(), b = before; before = null;
+      if(JSON.stringify(a) === JSON.stringify(b)) return;
+      hist(label, function(){ apply(l, t, b); }, function(){ apply(l, t, a); });
+      changed(l, src);
+    }
+    var inpCss = 'padding:5px 7px;background:var(--inp);border:1px solid var(--brd);border-radius:3px;color:var(--txt);font-size:11.5px;outline:none;font-family:var(--ui);box-sizing:border-box';
+
+    /* teks */
+    var txt = document.createElement('input'); txt.type = 'text'; txt.value = t.text; txt.maxLength = 200;
+    txt.placeholder = 'Teks nama…'; txt.style.cssText = inpCss + ';width:100%';
+    txt.addEventListener('focus', ensureBefore);
+    txt.addEventListener('input', function(){ ensureBefore(); if(txt.value.trim()){ t.text = txt.value; live(); } });
+    txt.addEventListener('change', function(){
+      if(!txt.value.trim()){ txt.value = (before ? before.text : t.text); t.text = txt.value; live(); toastS('Teks tidak boleh kosong — pakai 🗑 untuk menghapus', 'warn'); before = null; return; }
+      commit('Ubah teks nama DXF');
+    });
+    txt.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ txt.blur(); } });
+    wrap.appendChild(txt);
+
+    /* ukuran */
+    var rowS = document.createElement('div'); rowS.style.cssText = 'display:flex;align-items:center;gap:6px';
+    var lbS = document.createElement('span'); lbS.textContent = 'Ukuran'; lbS.style.cssText = 'width:44px;flex-shrink:0;color:var(--mute);font-size:10px';
+    var rng = document.createElement('input'); rng.type = 'range'; rng.min = 8; rng.max = 120; rng.step = 1; rng.value = Math.min(120, Math.max(8, +t.size || 18)); rng.style.cssText = 'flex:1;min-width:60px';
+    var num = document.createElement('input'); num.type = 'number'; num.min = 4; num.max = 400; num.step = 1; num.value = +t.size || 18; num.style.cssText = inpCss + ';width:52px';
+    function setSize(v, fromNum){
+      v = Math.max(4, Math.min(400, Math.round(+v) || 18)); ensureBefore(); t.size = v;
+      if(!fromNum) num.value = v; else rng.value = Math.min(120, Math.max(8, v));
+      live();
+    }
+    rng.addEventListener('pointerdown', ensureBefore);
+    rng.addEventListener('input', function(){ setSize(rng.value, false); });
+    rng.addEventListener('change', function(){ commit('Ubah ukuran nama DXF'); });
+    num.addEventListener('focus', ensureBefore);
+    num.addEventListener('input', function(){ if(num.value !== '') setSize(num.value, true); });
+    num.addEventListener('change', function(){ if(num.value === '') num.value = t.size; commit('Ubah ukuran nama DXF'); });
+    var pxL = document.createElement('span'); pxL.textContent = 'px'; pxL.style.cssText = 'color:var(--mute);font-size:10px';
+    rowS.appendChild(lbS); rowS.appendChild(rng); rowS.appendChild(num); rowS.appendChild(pxL);
+    wrap.appendChild(rowS);
+
+    /* warna + tebal + tombol */
+    var rowC = document.createElement('div'); rowC.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap';
+    var col = document.createElement('input'); col.type = 'color'; col.value = safeCol(t.color).length === 7 ? safeCol(t.color) : '#ffffff';
+    col.title = 'Warna teks'; col.style.cssText = 'width:26px;height:22px;padding:0;border:none;background:none;cursor:pointer';
+    col.addEventListener('pointerdown', ensureBefore);
+    col.addEventListener('input', function(){ ensureBefore(); t.color = col.value; live(); });
+    col.addEventListener('change', function(){ commit('Ubah warna nama DXF'); });
+    var bl = document.createElement('label'); bl.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--txt2,var(--txt));font-size:10.5px';
+    var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = t.bold !== false;
+    cb.addEventListener('change', function(){ ensureBefore(); t.bold = cb.checked; live(); commit('Ubah gaya nama DXF'); });
+    bl.appendChild(cb); bl.appendChild(document.createTextNode('Tebal'));
+    var sp = document.createElement('span'); sp.style.flex = '1';
+    function btn(label, title, color, fn){
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = title;
+      b.style.cssText = 'background:var(--inp);border:1px solid var(--brd);border-radius:4px;color:' + color + ';cursor:pointer;font-size:10.5px;padding:3px 7px;font-family:var(--ui)';
+      b.addEventListener('click', fn); return b;
+    }
+    var bC = btn('🎯 Tengah', 'Kembalikan posisi ke tengah DXF', 'var(--txt)', function(){
+      var c = center(l), o = { lat: t.lat, lng: t.lng }, n = { lat: c.lat, lng: c.lng };
+      if(src === 'popup'){ try{ _map.closePopup(); }catch(e){} }
+      apply(l, t, n);
+      hist('Tengahkan nama DXF', function(){ apply(l, t, o); }, function(){ apply(l, t, n); });
+    });
+    var bD = btn('🗑 Hapus', 'Hapus nama ini', '#ef5350', function(){ delText(l, t); });
+    rowC.appendChild(col); rowC.appendChild(bl); rowC.appendChild(sp); rowC.appendChild(bC); rowC.appendChild(bD);
+    wrap.appendChild(rowC);
+    return wrap;
+  }
+  function openEditor(l, t){
+    var m = l._txtMk && l._txtMk[t.id]; if(!m || typeof _map === 'undefined' || !_map) return;
+    var el = editor(l, t, 'popup');
+    L.popup({ minWidth: 250, maxWidth: 320, closeButton: true, autoPanPadding: [20, 20],
+              offset: [0, -Math.round((+t.size || 18) / 2) - 2] })
+      .setLatLng(m.getLatLng()).setContent(el).openOn(_map);
+    var inp = el.querySelector('input[type=text]'); if(inp){ try{ inp.focus(); inp.select(); }catch(e){} }
+  }
+
+  /* ── panel di daftar layer DXF ── */
+  function mountOne(l){
+    var box = document.getElementById('dxf-txt-' + l.id); if(!box) return;
+    box.innerHTML = '';
+    var h = document.createElement('div'); h.textContent = '🔤 Nama / teks pada DXF';
+    h.style.cssText = 'font-family:var(--ui);font-size:10.5px;font-weight:700;color:var(--txt);margin-bottom:6px';
+    box.appendChild(h);
+
+    var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:5px;margin-bottom:6px';
+    var inp = document.createElement('input'); inp.type = 'text'; inp.id = 'dxf-txt-in-' + l.id; inp.maxLength = 200;
+    inp.placeholder = 'Ketik nama, mis. Pit Utara…'; inp.value = l._txtDraft || '';
+    inp.style.cssText = 'flex:1;min-width:0;padding:5px 7px;background:var(--inp);border:1px solid var(--brd);border-radius:3px;color:var(--txt);font-size:11px;outline:none;font-family:var(--ui)';
+    inp.addEventListener('input', function(){ l._txtDraft = inp.value; });
+    var go = document.createElement('button'); go.type = 'button'; go.textContent = '＋ Tambah';
+    go.style.cssText = 'background:var(--sg,#1a7f3c);border:none;border-radius:4px;color:#fff;cursor:pointer;font-size:10.5px;font-weight:700;padding:4px 9px;font-family:var(--ui);white-space:nowrap';
+    function doAdd(){ addText(l.id, inp.value); }
+    go.addEventListener('click', doAdd);
+    inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); doAdd(); } });
+    row.appendChild(inp); row.appendChild(go); box.appendChild(row);
+
+    var list = l.dxfTexts || [];
+    list.forEach(function(t, i){
+      var card = document.createElement('div');
+      card.style.cssText = 'padding:7px 8px;margin-bottom:6px;background:var(--card);border:1px solid var(--brd);border-radius:5px';
+      card.appendChild(editor(l, t, 'panel'));
+      box.appendChild(card);
+    });
+    var hint = document.createElement('div');
+    hint.style.cssText = 'font-family:var(--ui);font-size:9.5px;color:var(--mute);line-height:1.5';
+    hint.textContent = list.length
+      ? 'Geser nama langsung di peta · klik nama di peta untuk edit cepat. Tampil juga di Layout & hasil unduh.'
+      : 'Nama baru muncul di tengah DXF. Setelah itu bisa digeser di peta, diubah ukuran/teksnya, atau dihapus.';
+    box.appendChild(hint);
+  }
+  function mountAll(){ layers().forEach(function(l){ if(l.sourceType === 'dxf') mountOne(l); }); }
+
+  function addText(id, txt){
+    var l = byId(id); if(!l || typeof _map === 'undefined' || !_map) return null;
+    txt = String(txt == null ? '' : txt).trim();
+    if(!txt){ toastS('Ketik nama dulu', 'warn'); return null; }
+    if(!l.dxfTexts) l.dxfTexts = [];
+    var c = center(l), n = l.dxfTexts.length, pos = c;
+    if(n > 0){   /* nama berikutnya ditumpuk ke bawah supaya tidak menutupi yang pertama */
+      var prev = l.dxfTexts[n - 1], sz = +prev.size || 18;
+      pos = _map.unproject(_map.project(c).add([0, n * (sz + 8)]));
+    }
+    var t = { id: newId(), text: txt, lat: pos.lat, lng: pos.lng, size: 18, color: '#ffffff', bold: true };
+    l.dxfTexts.push(t); l._txtDraft = '';
+    addMarker(l, t); sync(l);
+    try{ if(!_map.getBounds().contains(pos)) _map.panTo(pos); }catch(e){}
+    hist('Tambah nama DXF', function(){ rm(l, t); }, function(){ addBack(l, t, n); });
+    changed(l, 'add');
+    var i2 = document.getElementById('dxf-txt-in-' + l.id); if(i2){ try{ i2.focus(); }catch(e){} }
+    return t;
+  }
+
+  /* ── Layout (peta Generate) & ekspor ── */
+  function genSyncOne(l){
+    try{
+      if(typeof _genMap === 'undefined' || !_genMap) return;
+      var old = window._genDxfTxt[l.id];
+      if(old){ try{ _genMap.removeLayer(old); }catch(e){} delete window._genDxfTxt[l.id]; }
+      if(!l.dxfTexts || !l.dxfTexts.length) return;
+      var vis = (typeof _genShpMainVisible === 'function') ? _genShpMainVisible(l) : true; if(!vis) return;
+      var g = L.layerGroup();
+      l.dxfTexts.forEach(function(t){ L.marker([t.lat, t.lng], { icon: icon(t), interactive: false, keyboard: false, zIndexOffset: 700 }).addTo(g); });
+      g.addTo(_genMap); window._genDxfTxt[l.id] = g;
+    }catch(e){ console.warn('[DXF nama] Layout:', e); }
+  }
+  function drawCanvas(l, ctx, p2c){
+    (l.dxfTexts || []).forEach(function(t){
+      var p = p2c(t.lat, t.lng), fs = Math.max(4, +t.size || 18), col = safeCol(t.color);
+      ctx.save();
+      ctx.font = (t.bold === false ? '400' : '700') + ' ' + fs + 'px Arial,sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 3; ctx.strokeStyle = isDark(col) ? '#ffffff' : '#000000';
+      ctx.strokeText(t.text, p.x, p.y);
+      ctx.fillStyle = col; ctx.fillText(t.text, p.x, p.y);
+      ctx.restore();
+    });
+  }
+
+  window.dxfTxtTogglePanel = function(id){
+    var l = byId(id); if(!l) return;
+    l._txtOpen = !l._txtOpen;
+    var box = document.getElementById('dxf-txt-' + id);
+    if(box){
+      box.style.display = l._txtOpen ? 'block' : 'none';
+      if(l._txtOpen){ mountOne(l); var i = document.getElementById('dxf-txt-in-' + id); if(i){ try{ i.focus(); }catch(e){} } }
+    }
+  };
+  window.dxfTxtMountAll = mountAll;
+  window.dxfTxtBuild = build;
+  window.dxfTxtAdd = addText;
+  window.dxfTxtGenSyncOne = genSyncOne;
+  window.dxfTxtDrawCanvas = drawCanvas;
+})();
+</script>
+<script id="sg-dxf-solid2d">
+/* ══════════════════════════════════════════════════════════════════
+   v6.8z30 — DXF SOLID DI PETA 2D (seperti "Solid — Realistic" di 3D Medan)
+   Memakai pembangun mesh yang SAMA dengan 3D Medan (_t3dBuildSolid: 3DFACE,
+   polyface, MESH, TIN dari garis bench/kontur, kolam), lalu digambar sebagai
+   segitiga berbayang (cahaya dari barat laut) di atas peta 2D.
+   Mode: off (garis bawaan) · solid (menutupi garis) · solid-edge (solid di
+   bawah garis DXF). Disimpan di file .sandgis.
+   ══════════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  var PANE = 'sgDxfSolid2d', registry = [];
+  var LX = -0.5, LY = 0.5, LZ = 0.70710678;   /* arah cahaya (menuju sumber): barat laut, tinggi 45° */
+
+  function layers(){ return (typeof _shpLayers !== 'undefined' && _shpLayers) || []; }
+  function S(){
+    var a = layers();
+    if(!a._s2d) a._s2d = { mode: 'off', opacity: 100, layer: null, data: null, sig: '', busy: false, again: false, msg: '' };
+    return a._s2d;
+  }
+  function vis(l){ try{ return !!(l.layer && _map && _map.hasLayer(l.layer)); }catch(e){ return false; } }
+  function sig(){
+    return layers().filter(vis).map(function(l){
+      return [l.id, l.color, l.fillBaseColor, l.count, (l.features ? l.features.length : 0), (l.subVis || []).join('')].join(':');
+    }).join('|');
+  }
+  function setMsg(st, m){
+    st.msg = m || '';
+    var e = document.getElementById('dxf-s2d-status'); if(e && S() === st) e.textContent = st.msg;
+  }
+
+  /* ── segitiga berbayang ── */
+  function makeData(items){
+    var P = [], C = [], n = 0;
+    function tri(a, b, c, rgb){
+      if(!(isFinite(a[2]) && isFinite(b[2]) && isFinite(c[2]))) return;
+      var lat0 = (a[1] + b[1] + c[1]) / 3, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+      var ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky, uz = b[2] - a[2];
+      var wx = (c[0] - a[0]) * kx, wy = (c[1] - a[1]) * ky, wz = c[2] - a[2];
+      var nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, nl = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl; if(nz < 0){ nx = -nx; ny = -ny; nz = -nz; }
+      var d = nx * LX + ny * LY + nz * LZ;
+      var s = 0.30 + 0.70 * Math.min(1, Math.max(0, d) / 0.85);
+      var pts = [a, b, c];
+      for(var i = 0; i < 3; i++){
+        var lat = pts[i][1], lng = pts[i][0];
+        P.push((lng + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI));
+      }
+      C.push(Math.round(rgb[0] * 255 * s), Math.round(rgb[1] * 255 * s), Math.round(rgb[2] * 255 * s));
+      n++;
+    }
+    function d2(a, b){ var dx = a[0] - b[0], dy = a[1] - b[1], dz = (a[2] - b[2]) * 1e-5; return dx*dx + dy*dy + dz*dz; }
+    items.forEach(function(it){
+      var r = it.r, m = r.length - 1; if(!r || m < 3) return;
+      var v = r.slice(0, m);
+      if(m >= 4 && v[3][0] === v[2][0] && v[3][1] === v[2][1] && v[3][2] === v[2][2]) m = 3;
+      if(m === 3) tri(v[0], v[1], v[2], it.c);
+      else if(m === 4){
+        if(d2(v[0], v[2]) <= d2(v[1], v[3])){ tri(v[0], v[1], v[2], it.c); tri(v[0], v[2], v[3], it.c); }
+        else { tri(v[0], v[1], v[3], it.c); tri(v[1], v[2], v[3], it.c); }
+      } else for(var k = 1; k < m - 1; k++) tri(v[0], v[k], v[k + 1], it.c);
+    });
+    return { P: new Float64Array(P), C: new Uint8ClampedArray(C), n: n };
+  }
+
+  /* ── layer kanvas ── */
+  var SolidLayer = L.Layer.extend({
+    options: { pane: PANE },
+    initialize: function(d){ this._d = d; this._op = 1; },
+    setData: function(d){ this._d = d; if(this._map) this._draw(); },
+    setOpacityPct: function(p){ this._op = Math.max(0.05, Math.min(1, p / 100)); if(this._canvas) this._canvas.style.opacity = this._op; },
+    onAdd: function(){
+      this._canvas = L.DomUtil.create('canvas', 'leaflet-zoom-animated');
+      this._canvas.style.pointerEvents = 'none'; this._canvas.style.opacity = this._op;
+      this.getPane().appendChild(this._canvas);
+      this._draw();
+    },
+    onRemove: function(){ if(this._raf){ cancelAnimationFrame(this._raf); this._raf = 0; } L.DomUtil.remove(this._canvas); this._canvas = null; },
+    getEvents: function(){
+      var e = { moveend: this._draw, zoomend: this._draw, resize: this._draw, zoomanim: this._zoomAnim };
+      if(this._d && this._d.n <= 60000) e.move = this._rq;   /* mesh kecil: ikut geser mulus; mesh besar: gambar saat geser selesai */
+      return e;
+    },
+    _rq: function(){ var s = this; if(s._raf) return; s._raf = requestAnimationFrame(function(){ s._raf = 0; s._draw(); }); },
+    _zoomAnim: function(e){
+      if(!this._canvas) return;
+      var map = this._map, scale = map.getZoomScale(e.zoom), off = map._latLngBoundsToNewLayerBounds(map.getBounds(), e.zoom, e.center).min;
+      L.DomUtil.setTransform(this._canvas, off, scale);
+    },
+    _draw: function(){
+      var map = this._map, cv = this._canvas; if(!map || !cv) return;
+      var size = map.getSize(), w = size.x, h = size.y, dpr = Math.min(2, window.devicePixelRatio || 1);
+      var tl = map.containerPointToLayerPoint([0, 0]);
+      L.DomUtil.setPosition(cv, tl);
+      var W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if(cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+      var ctx = cv.getContext('2d'); if(!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+      var d = this._d; if(!d || !d.n) return;
+      var sc = 256 * Math.pow(2, map.getZoom()), org = map.getPixelOrigin(), ox = tl.x + org.x, oy = tl.y + org.y;
+      var P = d.P, C = d.C, n = d.n, last = -1, stroke = n < 150000;
+      ctx.lineJoin = 'round'; ctx.lineWidth = 0.8;
+      for(var i = 0; i < n; i++){
+        var k = i * 6, x0 = P[k] * sc - ox, y0 = P[k+1] * sc - oy, x1 = P[k+2] * sc - ox, y1 = P[k+3] * sc - oy, x2 = P[k+4] * sc - ox, y2 = P[k+5] * sc - oy;
+        if((x0 < 0 && x1 < 0 && x2 < 0) || (x0 > w && x1 > w && x2 > w) || (y0 < 0 && y1 < 0 && y2 < 0) || (y0 > h && y1 > h && y2 > h)) continue;
+        var c = i * 3, key = (C[c] << 16) | (C[c+1] << 8) | C[c+2];
+        if(key !== last){ last = key; var col = 'rgb(' + C[c] + ',' + C[c+1] + ',' + C[c+2] + ')'; ctx.fillStyle = col; ctx.strokeStyle = col; }
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
+        if(stroke) ctx.stroke();
+      }
+    }
+  });
+
+  /* ── penempatan (urutan z) & pembangunan ── */
+  function zFor(mode){
+    if(mode === 'solid') return 398;   /* di atas semua layer DXF/SHP/TIF, di bawah overlay & marker → menutupi garis */
+    var minZ = Infinity;
+    layers().forEach(function(l){
+      if(l.sourceType !== 'dxf' || !vis(l)) return;
+      try{ var p = _map.getPane(_layerPaneName(l.id)); var z = p ? parseInt(p.style.zIndex, 10) : NaN; if(isFinite(z) && z < minZ) minZ = z; }catch(e){}
+    });
+    return Math.max(201, (isFinite(minZ) ? minZ : 230) - 1);   /* tepat di bawah layer DXF paling bawah → garis tetap tampak di atas solid */
+  }
+  function place(st){
+    if(typeof _map === 'undefined' || !_map) return;
+    registry.forEach(function(x){ if(x !== st.layer && _map.hasLayer(x)) _map.removeLayer(x); });
+    if(st.mode === 'off' || !st.layer || !st.data || !st.data.n){
+      if(st.layer && _map.hasLayer(st.layer)) _map.removeLayer(st.layer);
+      return;
+    }
+    var pane = _map.getPane(PANE) || _map.createPane(PANE);
+    pane.style.pointerEvents = 'none'; pane.style.zIndex = zFor(st.mode);
+    st.layer.setOpacityPct(st.opacity);
+    if(!_map.hasLayer(st.layer)) st.layer.addTo(_map);
+  }
+  async function refresh(force){
+    var st = S();
+    if(st.mode === 'off'){ place(st); return; }
+    var sg = sig();
+    if(!force && st.sig === sg && (st.layer || st.failed)){ place(st); return; }
+    if(st.busy){ st.again = true; return; }
+    st.busy = true; st.failed = false;
+    try{
+      setMsg(st, 'Membaca permukaan DXF…');
+      try{ await _t3dLoad(); }catch(e0){}   /* maplibre dipakai pembentuk TIN dari garis */
+      var mesh = await _t3dBuildSolid(function(p){ setMsg(st, 'Membaca DXF ' + Math.round(p * 100) + '%'); }, { itemsOnly: true });
+      if(!mesh || !mesh.items || !mesh.items.length){
+        st.data = null; if(st.layer) st.layer.setData(null);
+        setMsg(st, 'Tidak ada permukaan (3DFACE/mesh/garis ber-Z) pada layer DXF yang tampil.');
+      } else {
+        setMsg(st, 'Membangun solid…');
+        await new Promise(function(r){ setTimeout(r, 20); });
+        st.data = makeData(mesh.items);
+        if(!st.layer){ st.layer = new SolidLayer(st.data); registry.push(st.layer); } else st.layer.setData(st.data);
+        setMsg(st, '✓ ' + st.data.n.toLocaleString('id-ID') + ' segitiga permukaan');
+      }
+      st.sig = sg;
+    }catch(e){
+      console.error('[DXF solid 2D]', e); st.failed = true; st.sig = sg; st.data = null;
+      setMsg(st, '⚠ Gagal membuat solid: ' + (e && e.message || e));
+    }
+    st.busy = false; place(st);
+    if(st.again){ st.again = false; refresh(false); }
+  }
+  setInterval(function(){
+    try{ var st = S(); if(st.mode !== 'off' || (st.layer && typeof _map !== 'undefined' && _map && _map.hasLayer(st.layer))) refresh(false); }catch(e){}
+  }, 1500);
+
+  /* ── antarmuka & project ── */
+  window.dxfSolid2dSet = function(mode){
+    var st = S(); st.mode = (mode === 'solid' || mode === 'solid-edge') ? mode : 'off';
+    if(st.mode !== 'off') st.failed = false;
+    dxfSolid2dSyncUI(); refresh(st.mode !== 'off' && !st.layer);
+  };
+  window.dxfSolid2dOpacity = function(v){
+    var st = S(); st.opacity = Math.max(5, Math.min(100, +v || 100));
+    if(st.layer) st.layer.setOpacityPct(st.opacity);
+    var t = document.getElementById('dxf-s2d-opv'); if(t) t.textContent = st.opacity + '%';
+  };
+  window.dxfSolid2dSyncUI = function(){
+    var st = S(), sel = document.getElementById('dxf-s2d-mode'); if(sel) sel.value = st.mode;
+    var r = document.getElementById('dxf-s2d-op'); if(r) r.value = st.opacity;
+    var t = document.getElementById('dxf-s2d-opv'); if(t) t.textContent = st.opacity + '%';
+    var row = document.getElementById('dxf-s2d-oprow'); if(row) row.style.display = st.mode === 'off' ? 'none' : 'flex';
+    var m = document.getElementById('dxf-s2d-status'); if(m) m.textContent = st.mode === 'off' ? '' : st.msg;
+  };
+  window.dxfSolid2dState = function(){ var st = S(); return { mode: st.mode, opacity: st.opacity }; };
+  window.dxfSolid2dRestore = function(o){
+    if(!o) return; var st = S(); st.mode = (o.mode === 'solid' || o.mode === 'solid-edge') ? o.mode : 'off'; st.opacity = +o.opacity || 100;
+    st.sig = ''; st.failed = false; dxfSolid2dSyncUI(); refresh(false);
+  };
+})();
+</script>
+<script id="sg-assets-late-js">
+/* v6.8z31 — pembungkus terluar untuk berkas asli (dipasang setelah Multi-Peta & Autosave) */
+(function(){
+  'use strict';
+  /* 1) Serialisasi: reset daftar aset, lalu catat aset yang benar-benar dirujuk project saat ini */
+  var oSer = window.sgSerializeProject;
+  if (typeof oSer === 'function') {
+    window.sgSerializeProject = function () {
+      window._sgCollected = new Map(); window._sgMissingAsset = false;
+      var r;
+      try { r = oSer.apply(this, arguments); }
+      finally {
+        window._sgSnap = Array.from(window._sgCollected.values()).filter(Boolean);
+        try { if (window._sgPersistSoon) window._sgPersistSoon(); } catch (e) {}
+      }
+      return r;
+    };
+  }
+  /* 2) Buka: tandai proyek multi-peta agar layer berat hanya dipulihkan di peta aktif */
+  var oApply = window._applyProjectState;
+  if (typeof oApply === 'function') {
+    window._applyProjectState = function (data) {
+      var multi = !!(data && data.maps && data.maps.length > 1);
+      window._sgMulti = multi; window._sgApplyIdx = 0;
+      window._sgMultiActive = multi ? (+data.mapActive || 0) : 0;
+      try { return oApply.apply(this, arguments); }
+      finally { window._sgMulti = false; }
+    };
+  }
+  /* 3) Autosave ke file terhubung: bila berkas asli besar (> 30 MB), tulis paling sering tiap 3 menit
+        (tetap ada penulisan penutup setelah jeda, jadi perubahan terakhir tidak hilang) */
+  var oAuto = window.sgFileAutoWrite, pend = null, tm = null, lastW = 0;
+  if (typeof oAuto === 'function') {
+    window.sgFileAutoWrite = function (json, n) {
+      var tot = (window._sgSnap || []).reduce(function (s, a) { return s + (a.size || 0); }, 0);
+      var gap = 180000, wait = lastW + gap - Date.now();
+      if (tot <= 30 * 1048576 || wait <= 0) { lastW = Date.now(); pend = null; return oAuto.call(this, json, n); }
+      pend = [json, n]; clearTimeout(tm);
+      tm = setTimeout(function () { if (pend) { var p = pend; pend = null; lastW = Date.now(); oAuto(p[0], p[1]); } }, wait + 50);
+      return Promise.resolve();
+    };
+  }
+  /* 4) Simpan manual harus selalu menulis penuh sekarang juga */
+  var oSave = window.sgSaveProject;
+  if (typeof oSave === 'function') {
+    window.sgSaveProject = function () { clearTimeout(tm); pend = null; lastW = Date.now(); return oSave.apply(this, arguments); };
+  }
 })();
 </script>
 </body>
