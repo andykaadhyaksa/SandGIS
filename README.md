@@ -1,4 +1,7 @@
 # Sand GIS (PWA) — v6.8z7
+
+## v6.8z28 — Animasi hujan & genangan 3D benar-benar menempel ke medan: alur aliran, genangan, jejak aliran dan riak kini dirender sebagai layer NATIVE MapLibre (line/fill) yang di-drape ke medan — mekanisme yang sama dengan wireframe/basemap dan solid DXF "menempel" (v6.8z13) — bukan lagi layer WebGL kustom dengan tinggi absolut (yang tidak bisa pas dgn mesh medan; sebab melayangnya). Genangan = poligon sel ber-level; air naik = filter level per genangan (≈4×/dtk). Garis tetesan yang masih jatuh digambar di kanvas 2D (dasar dari map.project()). Analisis hidrologi (arah aliran, cekungan) tidak berubah. Opsi "Genangan" dan "Alur & arah aliran" tetap berfungsi.
+
 ## v6.8z7c — DXF + kolam buatan tampil bersamaan: (1) urutan gambar diperbaiki — kolam digambar lebih dulu dengan depth medan (terbenam/tertutup medan dengan benar), baru depth di-clear dan solid DXF digambar "di atas medan"; sebelumnya clear dilakukan lebih dulu sehingga kolam kehilangan depth medan dan tampak melayang utuh; (2) offset otomatis solid DXF direset ke 0 bila relief "Ikut kontur DXF" memuat Z dari DXF, meski ada kolam (sebelumnya aturan ini gugur bila ada kolam sehingga offset ±20 m dari medan global tetap dipakai)
 
 ## v6.8z7b — Tampilan solid DXF ala CAD "Realistic": (1) mode "Solid + garis tepi" kini menggambar hanya tepi batas dan tepi lipatan (sudut antar-permukaan > 24°), bukan semua tepi segitiga TIN, sehingga bench/lereng terbaca bersih; (2) pencahayaan memakai cahaya tetap + lampu kepala dari kamera (dua sisi) agar permukaan terbaca dari sudut mana pun; (3) "Rapat terus-menerus" tidak lagi menggeser solid bila relief "Ikut kontur DXF" aktif (medan sudah mengikuti Z mesh; offset otomatis ke medan global menyebabkan solid melayang/terbenam) — offset direset ke 0
@@ -360,3 +363,15 @@ Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digam
 
 ## v6.8z22
 - Panel "Buat Kolam": tombol "Unduh DXF" → DXF kolam (UTM meter, R2000): layer KOLAM_PERMUKAAN (3DFACE dinding + lantai), KOLAM_BIBIR, KOLAM_KONTUR, KOLAM_DASAR (LWPOLYLINE tertutup ber-elevasi). Terverifikasi ezdxf (audit 0 error).
+
+## v6.8z23
+- 3D Medan: ANIMASI HUJAN untuk melihat arah aliran air. Tab Kamera → Animasi → "Animasi hujan" (atau ikon awan hujan di bilah atas) + slider tunggal "Curah hujan" (Gerimis → Sangat deras: jumlah tetesan, panjang goresan, tebal jejak).
+- Tetesan jatuh lalu mengalir ke arah lereng menurun (steepest descent) di atas relief yang SEDANG TAMPIL — DEM global, "Ikut kontur DXF" (termasuk kolam/galian), atau "Ikut DEM (TIF)". Grid medan dibaca dari map.queryTerrainElevation, dihaluskan, dan dihitung ulang otomatis saat kamera berhenti, zoom berubah, atau relief diganti. Air berhenti/menggenang di cekungan lalu hilang.
+- Digambar sebagai layer custom WebGL (instanced) paling atas dengan depth test medan + depth-bias garis pandang. Minimal zoom 10,5. Konsol: `_t3dRain.I = 1..100`.
+
+## v6.8z24
+- 3D Medan → Animasi hujan DITULIS ULANG berbasis hidrologi:
+  1. **Membaca kontur DXF / DEM TIF langsung** dari grid relief (`_t3dDem`, resolusi asli, kisi analisis 256×256 di sekitar kamera) termasuk kolam/galian; sebelumnya hanya dari mesh medan yang tampil (kisi 144×144, ±18 m/sel, di-blur). Di luar area DXF dipakai DEM global. Bila ada layer DXF tetapi relief belum mengikuti DXF, panel menampilkan tombol "Hujan ikut kontur DXF".
+  2. **Genangan (air menumpuk)**: priority-flood mengisi cekungan sampai titik limpas; selisihnya = kedalaman genangan (ambang 15 cm untuk DXF, ≥ 50 cm untuk DEM global; laut = titik buang, bukan genangan). Air digambar sebagai permukaan datar yang NAIK terhadap waktu dengan garis pantai tepat di perpotongan dengan medan, bayangan biru tipis = area potensial genangan, riak saat hujan jatuh, nomor biru di lokasi genangan. Panel menampilkan per genangan: luas, kedalaman maksimum, dan tinggi hujan (mm) yang dibutuhkan untuk penuh (volume ÷ luas tangkapan) + total luas & volume.
+  3. **Arah aliran jelas**: akumulasi aliran D8 → jaringan alur (garis makin terang ke hilir + panah) yang makin tebal di alur besar; tetes mengalir mengikuti gradien lereng (area datar: mengikuti jalur D8 menuju titik limpas), jejak berbasis jarak sehingga panjang & konsisten, hilang saat masuk genangan / laut / keluar area. Tetesan jatuh miring (angin ringan).
+  4. Opsi baru di panel: "Genangan (air menumpuk)" dan "Alur & arah aliran". Konsol: `_t3dRain.grid.ponds` (daftar genangan), `_t3dRain.I = 1..100`.

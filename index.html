@@ -4146,6 +4146,7 @@ setTimeout(hide,8000);})();
       <input id="t3d-q" placeholder="Cari tempat" onkeydown="if(event.key==='Enter')t3dSearch(this.value)">
       <span id="t3d-status"></span>
       <span style="flex:1"></span>
+      <button class="t3d-ib" id="t3d-rainbtn" onclick="t3dRainToggle(!window._t3dRain.on,true)" title="Animasi hujan (arah aliran air)"><svg viewBox="0 0 24 24"><path d="M7 14.5a4.2 4.2 0 0 1-.4-8.4A5.4 5.4 0 0 1 17 7.3a3.6 3.6 0 0 1 .4 7.2"/><path d="M8 17.5l-1 3M12 17.5l-1 3M16 17.5l-1 3"/></svg></button>
       <button class="t3d-ib" onclick="t3dResetView()" title="Kembali ke area data"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
       <button class="t3d-ib" onclick="t3dShot()" title="Simpan tampilan sebagai gambar PNG"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
       <button class="t3d-ib t3d-x" onclick="closeTerrain3D()" title="Tutup (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -4212,6 +4213,15 @@ setTimeout(hide,8000);})();
           <div class="t3d-grp"><h4>Animasi</h4>
             <label class="t3d-sw"><span>Putar otomatis</span><input type="checkbox" id="t3d-orbit" onchange="t3dOrbit(this.checked)"></label>
             <div class="t3d-f"><span>Kecepatan</span><input type="range" id="t3d-orbs" min="1" max="30" value="6"></div>
+            <div id="t3d-rain-box" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--b);opacity:.55">
+              <label class="t3d-sw" title="Tetesan hujan jatuh, mengalir menuruni lereng, dan menumpuk di cekungan mengikuti relief yang sedang tampil (DEM global, kontur DXF, atau DEM TIF)"><span>Animasi hujan</span><input type="checkbox" id="t3d-rain" onchange="t3dRainToggle(this.checked)"></label>
+              <div class="t3d-f" title="Atur deras-tidaknya hujan: lebih banyak tetesan, goresan lebih panjang, jejak aliran lebih tebal"><span>Curah hujan</span><input type="range" id="t3d-rain-i" min="1" max="100" value="40" oninput="t3dRainSet(this.value)"><b id="t3d-rain-v" style="width:76px">Sedang</b></div>
+              <label class="t3d-sw" title="Tampilkan cekungan tempat air menumpuk: permukaan air yang naik, bayangan area potensial genangan, dan nomor lokasi"><span>Genangan (air menumpuk)</span><input type="checkbox" id="t3d-rain-pond" checked onchange="t3dRainOpt('pond',this.checked)"></label>
+              <label class="t3d-sw" title="Tampilkan jaringan alur air (garis + panah menuju hilir)"><span>Alur &amp; arah aliran</span><input type="checkbox" id="t3d-rain-net" checked onchange="t3dRainOpt('net',this.checked)"></label>
+              <div id="t3d-rain-info" class="t3d-note" style="display:none"></div>
+              <button class="t3d-btn" type="button" id="t3d-rain-dxf" style="display:none" onclick="t3dRainUseDxf()" title="Layer DXF terdeteksi tetapi relief 3D belum mengikuti kontur DXF">Hujan ikut kontur DXF</button>
+              <div class="t3d-note">Air mengalir menuruni lereng mengikuti relief yang tampil dan menumpuk di cekungan (angka biru = lokasi genangan; air naik sesuai waktu). Alur putus-putus berpanah menunjukkan arah aliran; makin tebal = makin banyak air. Untuk membaca kontur DXF / DEM TIF, aktifkan "Ikut kontur DXF" / "Ikut DEM (TIF)" di tab Lapisan. Perbesar peta (zoom ≥ 10,5).</div>
+            </div>
           </div>
           <div class="t3d-grp"><h4>Tampilan</h4>
             <label class="t3d-sw"><span>Langit gradasi</span><input type="checkbox" id="t3d-sky" checked onchange="t3dSky()"></label>
@@ -44969,6 +44979,641 @@ var SGI_MAP = {
   });
 })();
 
+</script>
+<style id="sg-v68z24-rain-css">#t3d-top .t3d-ib.on{color:#4fb4ff;background:#1c232d;border-color:#2b4a6b}#t3d-rain-info{padding:6px 8px;margin:6px 0 2px;border:1px solid var(--b);border-radius:6px;line-height:1.55}#t3d-rain-dxf{width:100%;margin:4px 0 2px;padding:5px 8px}</style>
+<script id="sg-v68z24-rain">
+/* ═══ v6.8z24 — ANIMASI HUJAN 3D Medan berbasis HIDROLOGI ═══
+   Perubahan besar dari v6.8z23 (tetes acak yang mati di lereng landai):
+   1) RELIEF DIBACA LANGSUNG dari grid kontur DXF / DEM TIF (_t3dDem, resolusi asli, 256×256 sel di sekitar kamera) — bukan lagi
+      dari mesh medan yang tampil (queryTerrainElevation, kasar & ter-blur). Di luar area DXF dipakai DEM global; kolam/galian
+      ikut terhitung (_t3dPondBlend, sama dengan yang dipakai untuk menggambar medan).
+   2) CEKUNGAN / GENANGAN: priority-flood (Barnes 2014, varian epsilon) mengisi cekungan sampai titik limpas. Selisih
+      (permukaan terisi − medan) = kedalaman genangan. Tiap genangan: luas, volume, kedalaman maksimum, dan tinggi hujan (mm)
+      yang dibutuhkan untuk penuh = V / luas tangkapan. Air digambar sebagai permukaan datar yang NAIK mengikuti waktu, dengan
+      garis pantai tepat di perpotongan dengan medan; area potensial genangan tampak sebagai bayangan biru tipis.
+   3) ARAH ALIRAN: akumulasi aliran D8 pada permukaan terisi → jaringan alur (garis + panah menuju hilir) dan tetes yang
+      mengalir mengikuti gradien lereng (di area datar: mengikuti arah D8 menuju titik limpas), makin deras/tebal di alur besar.
+      Tetes yang masuk genangan menghilang dengan riak; tetes yang masuk laut / keluar area ikut hilang.
+   4) Tetesan jatuh miring (angin ringan), dengan riak di permukaan air.
+   Tidak mengubah fitur lain (additif). Konsol: _t3dRain.on, _t3dRain.I (1–100), _t3dRain.grid.ponds (daftar genangan).
+   v6.8z28 — RENDER MENEMPEL (draped): alur aliran, genangan, jejak aliran & riak digambar sebagai layer NATIVE MapLibre (line/fill) yang di-drape ke
+   medan — mekanisme sama dgn wireframe/basemap & solid DXF "menempel" (v6.8z13) — sehingga tidak bisa melayang di zoom/sudut mana pun. Layer WebGL
+   kustom (tinggi absolut) dihapus. Garis tetesan yang SEDANG jatuh digambar di kanvas 2D (posisi dasar dari map.project() = titik di permukaan medan). */
+(function(){
+  'use strict';
+  var LAYER_ID = 't3d-rain';
+  var MINZ = 10.5;                 /* di bawah zoom ini domain terlalu luas */
+  var GQ = 96;                     /* kisi query medan yang tampil (untuk area di luar DXF / bila tanpa DXF) */
+  var GN_Q = 160, GN_D = 288;      /* sel analisis: tanpa DXF / dengan grid DXF-TIF langsung (v6.8z25: GN_D dinaikkan agar jalur aliran lebih presisi membaca kontur) */
+  var K = 12, FL = 10, TS = 0.05, SEA = 0.2, EPS = 1e-4, MINCELL = 3;
+  var MOBILE = (typeof window !== 'undefined' && window.innerWidth < 700);
+  var PMAX = MOBILE ? 2200 : 4200, RMAX = MOBILE ? 40 : 90, RSEG = 10;
+  var INSTCAP = PMAX * (K + 1) + RMAX * RSEG;
+  var LEAN = 0.2, LX = Math.cos(0.6) * LEAN, LY = Math.sin(0.6) * LEAN;   /* kemiringan jatuh tetes (angin ringan) */
+  var R = window._t3dRain = { on:false, map:null, I:40, grid:null, P:null, rp:null, sig:'', t0:0, frame:0, tries:0, msg:false, err:null,
+                              clock:0, tt:0, showPond:true, showNet:true, markers:[], netArr:null, cv:null, tU:0, tF:0, pondKey:'' };
+
+  function $(id) { return document.getElementById(id); }
+  function F(n) { return new Float32Array(n); }
+  function status(t) {
+    try { if (typeof _t3dStatus === 'function') { if (t) { _t3dStatus(t); R.msg = true; } else if (R.msg) { _t3dStatus(''); R.msg = false; } } } catch (e) {}
+  }
+  function i01() { return Math.max(0, Math.min(1, (R.I - 1) / 99)); }
+  function activeCount() { return Math.max(40, Math.floor(PMAX * (0.04 + 0.96 * Math.pow(i01(), 1.25)))); }
+  function label(I) { return I < 20 ? 'Gerimis' : I < 45 ? 'Sedang' : I < 75 ? 'Deras' : 'Sangat deras'; }
+  function fallH(g) { return Math.max(4, Math.min(70, g.half * 2 * 0.018)); }   /* v6.8z25: jarak jatuh tetes dipendekkan agar tak tampak melayang tinggi di udara */
+  function fmt(v, d) { try { return v.toLocaleString('id-ID', { maximumFractionDigits: d == null ? 0 : d, minimumFractionDigits: 0 }); } catch (e) { return String(Math.round(v)); } }
+
+  function alloc() {
+    if (R.P) return;
+    R.P = { x:F(PMAX), y:F(PMAX), ch:F(PMAX), pz:F(PMAX), tm:F(PMAX), life:F(PMAX), tacc:F(PMAX), dacc:F(PMAX), trav:F(PMAX), wf:F(PMAX),
+            st:new Uint8Array(PMAX), hd:new Uint8Array(PMAX), tn:new Uint8Array(PMAX),
+            tx:F(PMAX * K), ty:F(PMAX * K), th:F(PMAX * K) };
+    R.rp = { x:F(RMAX), y:F(RMAX), l:new Int32Array(RMAX), age:F(RMAX), n:0 };
+    R.rp.age.fill(9);
+  }
+
+  /* ───────────── sampling grid analisis ───────────── */
+  function bil(g, A, x, y) {
+    var N = g.N, fx = (x + g.half) / g.cs, fy = (y + g.half) / g.cs;
+    if (!(fx >= 0 && fy >= 0 && fx < N - 1 && fy < N - 1)) return NaN;
+    var i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, k = j * N + i;
+    return (A[k] * (1 - tx) + A[k + 1] * tx) * (1 - ty) + (A[k + N] * (1 - tx) + A[k + N + 1] * tx) * ty;
+  }
+  function nk(g, x, y) {            /* indeks node terdekat (−1 bila di luar grid / tak ada data) */
+    var i = Math.round((x + g.half) / g.cs), j = Math.round((y + g.half) / g.cs);
+    if (i < 0 || j < 0 || i >= g.N || j >= g.N) return -1;
+    var k = j * g.N + i; return g.ok[k] ? k : -1;
+  }
+  function fillHoles(H, ok, N, mean) {   /* isi sel kosong (tile belum termuat) dari tetangga; sel tetap ditandai tidak-ok oleh pemanggil */
+    var fm = ok.slice(), it, i, j, k;
+    for (it = 0; it < 12; it++) {
+      var nx = fm.slice(), any = false;
+      for (j = 0; j < N; j++) for (i = 0; i < N; i++) { k = j * N + i; if (fm[k]) continue; var s = 0, n = 0;
+        if (i > 0 && fm[k - 1]) { s += H[k - 1]; n++; } if (i < N - 1 && fm[k + 1]) { s += H[k + 1]; n++; }
+        if (j > 0 && fm[k - N]) { s += H[k - N]; n++; } if (j < N - 1 && fm[k + N]) { s += H[k + N]; n++; }
+        if (n) { H[k] = s / n; nx[k] = 1; } else any = true; }
+      fm = nx; if (!any) break;
+    }
+    for (k = 0; k < N * N; k++) if (!fm[k]) H[k] = mean;
+  }
+  function smooth(H, N, passes) {
+    var B = new Float32Array(N * N), i, j;
+    for (var pass = 0; pass < passes; pass++) {
+      for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
+        var im = Math.max(0, i - 1), ip = Math.min(N - 1, i + 1), jm = Math.max(0, j - 1), jp = Math.min(N - 1, j + 1);
+        B[j * N + i] = (H[jm * N + im] + 2 * H[jm * N + i] + H[jm * N + ip] + 2 * H[j * N + im] + 4 * H[j * N + i] + 2 * H[j * N + ip] + H[jp * N + im] + 2 * H[jp * N + i] + H[jp * N + ip]) / 16;
+      }
+      var t = H; H = B; B = t;
+    }
+    return H;
+  }
+  function sampleQ(Hq, NQ, half, x, y) {
+    var csq = 2 * half / (NQ - 1), fx = (x + half) / csq, fy = (y + half) / csq;
+    if (fx < 0) fx = 0; if (fy < 0) fy = 0; if (fx > NQ - 1.001) fx = NQ - 1.001; if (fy > NQ - 1.001) fy = NQ - 1.001;
+    var i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, k = j * NQ + i;
+    return (Hq[k] * (1 - tx) + Hq[k + 1] * tx) * (1 - ty) + (Hq[k + NQ] * (1 - tx) + Hq[k + NQ + 1] * tx) * ty;
+  }
+  function demDirect() {            /* grid relief yang SEDANG dipakai medan (kontur DXF / DEM TIF) atau null */
+    var d = window._t3dDem, t = window._t3d;
+    return (t && t.demSrc === 'dem-dxf' && d && d.Z && d.w > 2 && d.h > 2) ? d : null;
+  }
+  function sigNow() {
+    var T = R.map && R.map.getTerrain && R.map.getTerrain();
+    return ((T && T.source) || '') + '|' + (window._t3dDemSig || '') + '|' + (demDirect() ? 'd' : 'g');
+  }
+
+  function buildGrid() {
+    var m = R.map; if (!m || !window.maplibregl) return null;
+    var z = m.getZoom();
+    if (z < MINZ) return 'zoom';
+    var MC = maplibregl.MercatorCoordinate, c = m.getCenter(), o = MC.fromLngLat(c, 0), u = o.meterInMercatorCoordinateUnits();
+    var cv = m.getCanvas(), w = cv.clientWidth || 800, h = cv.clientHeight || 600;
+    var mpp = 78271.516964 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, z);
+    var half = Math.max(40, Math.min(6000, mpp * Math.max(w, h) * 0.62));
+    var T = m.getTerrain && m.getTerrain();
+    var ex = (T && T.exaggeration > 0) ? T.exaggeration : ((window._t3d && _t3d.ex) || 1);
+    var tq = (typeof _t3dTq === 'function') ? _t3dTq : function(mm, ll) { return mm.queryTerrainElevation(ll); };
+    var dg = demDirect();
+    var N = dg ? GN_D : GN_Q, NQ = dg ? GQ : GN_Q, csQ = 2 * half / (NQ - 1), cs = 2 * half / (N - 1);
+    var i, j, k, x, y, q;
+    /* (1) kisi query: elevasi medan yang tampil (DEM global di luar DXF) */
+    var Hq = new Float32Array(NQ * NQ), okq = new Uint8Array(NQ * NQ), nok = 0, sum = 0;
+    for (j = 0; j < NQ; j++) {
+      y = -half + j * csQ;
+      for (i = 0; i < NQ; i++) {
+        x = -half + i * csQ;
+        try { q = tq(m, new MC(o.x + x * u, o.y - y * u, 0).toLngLat()); } catch (e) { q = null; }
+        if (typeof q === 'number' && isFinite(q)) { Hq[j * NQ + i] = q / ex; okq[j * NQ + i] = 1; nok++; sum += q / ex; }
+      }
+    }
+    if (nok < NQ * NQ * (dg ? 0.05 : 0.3)) return 'wait';
+    fillHoles(Hq, okq, NQ, sum / nok);
+    /* (2) node analisis */
+    var H, ok, src = new Uint8Array(N * N), n2 = 0;
+    if (!dg) { H = Hq; ok = okq; src.fill(1); }
+    else {
+      /* v6.8z24: BACA LANGSUNG grid kontur DXF / DEM TIF pada resolusi aslinya; sel tanpa data DXF → kisi query; lalu kolam/galian */
+      H = new Float32Array(N * N); ok = new Uint8Array(N * N);
+      var W2 = 40075016.68557849, kk = u * W2, mx0 = (o.x - 0.5) * W2, my0 = (0.5 - o.y) * W2;
+      var hasSG = (typeof _t3dSampleGrid === 'function'), hasPB = !!dg.PZ && (typeof _t3dPondBlend === 'function');
+      for (j = 0; j < N; j++) {
+        y = -half + j * cs;
+        for (i = 0; i < N; i++) {
+          x = -half + i * cs; k = j * N + i;
+          var gx = (mx0 + x * kk - dg.minX) / dg.cs, gy = (dg.maxY - (my0 + y * kk)) / dg.cs;
+          var v = hasSG ? _t3dSampleGrid(dg, gx, gy) : NaN, s = 2;
+          if (v !== v) { v = sampleQ(Hq, NQ, half, x, y); s = 1; }
+          if (hasPB) v = _t3dPondBlend(dg, gx, gy, v);
+          if (v === v && isFinite(v)) { H[k] = v; ok[k] = 1; src[k] = s; if (s === 2) n2++; }
+        }
+      }
+    }
+    var sea = new Uint8Array(N * N);
+    for (k = 0; k < N * N; k++) if (src[k] === 1 && H[k] <= SEA) sea[k] = 1;   /* laut (dari DEM global) = titik buang, bukan cekungan */
+    if (!dg) H = smooth(H, N, 2);                                              /* DEM global kasar: haluskan; grid DXF sudah halus */
+    var thr = new Float32Array(N * N), tG = Math.max(0.5, 0.03 * cs);
+    for (k = 0; k < N * N; k++) thr[k] = (src[k] === 2) ? 0.15 : tG;           /* ambang kedalaman genangan: DXF teliti 15 cm, DEM global ≥ 50 cm */
+    var g = { N:N, half:half, cs:cs, ox:o.x, oy:o.y, u:u, H:H, ok:ok, sea:sea, thr:thr, src:src, zoom:z, direct:!!dg, dxfCells:n2,
+              tif: !!(dg && String(window._t3dDemSig || '').indexOf('tif:') === 0) };
+    analyse(g);
+    return g;
+  }
+
+  /* ───────────── hidrologi: priority-flood, akumulasi, gradien, genangan ───────────── */
+  function analyse(g) {
+    var N = g.N, n = N * N, H = g.H, cs = g.cs, sea = g.sea, thr = g.thr, k, i, j, t;
+    var Hf = new Float64Array(n), par = new Int32Array(n), ord = new Int32Array(n), closed = new Uint8Array(n), heap = new Int32Array(n + 8), hs = 0, no = 0;
+    par.fill(-1);
+    function push(a) { var p, kk = hs++, key = Hf[a]; while (kk > 0) { p = (kk - 1) >> 1; if (Hf[heap[p]] <= key) break; heap[kk] = heap[p]; kk = p; } heap[kk] = a; }
+    function pop() {
+      var top = heap[0], last = heap[--hs];
+      if (hs > 0) { var key = Hf[last], kk = 0, c; for (;;) { c = 2 * kk + 1; if (c >= hs) break; if (c + 1 < hs && Hf[heap[c + 1]] < Hf[heap[c]]) c++; if (Hf[heap[c]] >= key) break; heap[kk] = heap[c]; kk = c; } heap[kk] = last; }
+      return top;
+    }
+    for (k = 0; k < n; k++) { i = k % N; j = (k / N) | 0;
+      if (sea[k] || i === 0 || j === 0 || i === N - 1 || j === N - 1) { Hf[k] = H[k]; closed[k] = 1; push(k); } }
+    while (hs > 0) {
+      var cc = pop(); ord[no++] = cc; var ci = cc % N, cj = (cc / N) | 0, lv = Hf[cc] + EPS;
+      for (var dj = -1; dj <= 1; dj++) for (var di = -1; di <= 1; di++) {
+        if (!di && !dj) continue; var ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
+        var nb = nj * N + ni; if (closed[nb]) continue; closed[nb] = 1;
+        Hf[nb] = H[nb] > lv ? H[nb] : lv; par[nb] = cc; push(nb);
+      }
+    }
+    var dep = new Float32Array(n), acc = new Float32Array(n);
+    for (k = 0; k < n; k++) { var dd = Hf[k] - H[k]; dep[k] = dd > 0 ? dd : 0; acc[k] = 1; }
+    for (t = no - 1; t >= 0; t--) { var cq = ord[t], pq = par[cq]; if (pq >= 0) acc[pq] += acc[cq]; }
+    var accMax = 1; for (k = 0; k < n; k++) if (!sea[k] && acc[k] > accMax) accMax = acc[k];
+    var lgm = Math.log(Math.max(accMax, 3));
+    /* gradien permukaan terisi → arah aliran; area datar → arah D8 menuju titik limpas */
+    var vx = new Float32Array(n), vy = new Float32Array(n), sp = new Float32Array(n), an = new Float32Array(n);
+    for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
+      k = j * N + i;
+      var a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1), c2 = Math.max(0, j - 1), d = Math.min(N - 1, j + 1);
+      var gxv = (Hf[j * N + b] - Hf[j * N + a]) / ((b - a) * cs), gyv = (Hf[d * N + i] - Hf[c2 * N + i]) / ((d - c2) * cs);
+      var sl = Math.sqrt(gxv * gxv + gyv * gyv), ax = 0, ay = 0;
+      if (sl > 0.02) { ax = -gxv / sl; ay = -gyv / sl; }
+      else if (par[k] >= 0) { var pi2 = par[k] % N, pj2 = (par[k] / N) | 0, ddx = pi2 - i, ddy = pj2 - j, dl = Math.sqrt(ddx * ddx + ddy * ddy) || 1; ax = ddx / dl; ay = ddy / dl; }
+      else if (!sea[k]) { ax = i === 0 ? -1 : i === N - 1 ? 1 : 0; ay = j === 0 ? -1 : j === N - 1 ? 1 : 0; }
+      vx[k] = ax; vy[k] = ay;
+      var an0 = Math.max(0, Math.min(1, Math.log(acc[k]) / lgm)); an[k] = an0;
+      var f = Math.min(1, Math.sqrt(sl / 0.35)); sp[k] = Math.min(1.6, (0.16 + 0.84 * f) * (1 + 0.5 * an0));
+    }
+    /* genangan: komponen sel dengan kedalaman > ambang, level limpas sama */
+    var lab = new Int32Array(n), queue = new Int32Array(n), comps = [], cid = 0, qh, qt;
+    for (k = 0; k < n; k++) {
+      if (lab[k] !== 0 || sea[k] || !(dep[k] > thr[k])) continue;
+      var lvl = Hf[k]; qh = 0; qt = 0; queue[qt++] = k; lab[k] = -1;
+      while (qh < qt) {
+        var cq2 = queue[qh++], qi = cq2 % N, qj = (cq2 / N) | 0;
+        for (var ej = -1; ej <= 1; ej++) for (var ei = -1; ei <= 1; ei++) {
+          if (!ei && !ej) continue; var xi = qi + ei, xj = qj + ej; if (xi < 0 || xj < 0 || xi >= N || xj >= N) continue;
+          var xn = xj * N + xi; if (lab[xn] !== 0 || sea[xn] || !(dep[xn] > thr[xn]) || Math.abs(Hf[xn] - lvl) > 0.06) continue;
+          lab[xn] = -1; queue[qt++] = xn;
+        }
+      }
+      if (qt < MINCELL) { for (t = 0; t < qt; t++) lab[queue[t]] = -2; continue; }    /* sel terlalu sedikit: derau DEM, abaikan */
+      cid++; var vol = 0, mxd = 0, bot = 1e9, spill = -1e9, mxa = 0, bx = 0, by = 0;
+      for (t = 0; t < qt; t++) {
+        var q2 = queue[t]; lab[q2] = cid; vol += dep[q2] * cs * cs;
+        if (dep[q2] > mxd) { mxd = dep[q2]; bx = q2 % N; by = (q2 / N) | 0; }
+        if (H[q2] < bot) bot = H[q2]; if (Hf[q2] > spill) spill = Hf[q2]; if (acc[q2] > mxa) mxa = acc[q2];
+      }
+      comps.push({ id:cid, cnt:qt, area:qt * cs * cs, vol:vol, maxD:mxd, bot:bot, spill:spill, catch:mxa * cs * cs,
+                   rmm:vol / (mxa * cs * cs) * 1000, cx:-g.half + bx * cs, cy:-g.half + by * cs, dur:12 });
+    }
+    for (k = 0; k < n; k++) if (lab[k] < 0) lab[k] = 0;
+    /* urut menurut volume (genangan 1 = terbesar) dan petakan ulang label */
+    comps.sort(function(p, q) { return q.vol - p.vol; });
+    var remap = new Int32Array(comps.length + 1); comps.forEach(function(cp, ix) { remap[cp.id] = ix + 1; cp.id = ix + 1; });
+    for (k = 0; k < n; k++) if (lab[k] > 0) lab[k] = remap[lab[k]];
+    /* durasi pengisian dalam animasi (6–40 dtk): skala log dari rasio mm-hujan-untuk-penuh; genangan paling cepat penuh duluan */
+    if (comps.length) {
+      var rmin = 1e18, rmax = 0; comps.forEach(function(cp) { if (cp.rmm < rmin) rmin = cp.rmm; if (cp.rmm > rmax) rmax = cp.rmm; });
+      var lr = Math.log(rmax / rmin) || 0;
+      comps.forEach(function(cp) { cp.dur = lr > 0.05 ? 6 + 34 * (Math.log(cp.rmm / rmin) / lr) : 14; });
+    }
+    g.Hf = Hf; g.par = par; g.ord = ord; g.nord = no; g.dep = dep; g.acc = acc; g.accMax = accMax; g.vx = vx; g.vy = vy; g.sp = sp; g.an = an;
+    g.lab = lab; g.ponds = comps;
+    return g;
+  }
+  function levelNow(g, l) {
+    var b = g.ponds[l - 1]; if (!b) return 0;
+    var p = Math.min(1, R.clock / b.dur), pe = 1 - (1 - p) * (1 - p);
+    return b.bot + (b.spill - b.bot) * (0.04 + 0.96 * pe);
+  }
+
+  /* ───────────── geometri statis: permukaan air & jaringan alur ───────────── */
+  /* v6.8z28: genangan sebagai poligon (run sel) ber-properti: p = nomor genangan, lv = langkah level saat sel mulai terendam, dp = kedalaman relatif.
+     Dirender sebagai layer FILL ter-drape; naiknya air = filter lv <= langkah level sekarang (lihat pushPondFilter). */
+  var PS = 12;
+  function buildPonds(g) {
+    var N = g.N, H = g.H, lab = g.lab, ps = g.ponds, cs = g.cs, h2 = cs / 2, i, j, k, cnt = 0, feats = [];
+    if (!ps.length) return null;
+    for (k = 0; k < N * N; k++) if (lab[k] > 0) cnt++;
+    if (!cnt || cnt > 60000) return null;
+    function lvOf(kk, b) { var d = b.spill - b.bot, r = d > 1e-6 ? (H[kk] - b.bot) / d : 0; return Math.max(0, Math.min(PS - 1, Math.ceil(r * (PS - 1) - 1e-6))); }
+    for (j = 0; j < N; j++) {
+      i = 0;
+      while (i < N) {
+        k = j * N + i; var l = lab[k];
+        if (l <= 0) { i++; continue; }
+        var b = ps[l - 1], lv = lvOf(k, b), i1 = i;
+        while (i1 + 1 < N) { var k2 = j * N + i1 + 1; if (lab[k2] === l && lvOf(k2, b) === lv) i1++; else break; }
+        var xa = -g.half + i * cs - h2, xb = -g.half + i1 * cs + h2, ya = -g.half + j * cs - h2, yb = ya + cs;
+        var p1 = toLL(g, xa, ya), p2 = toLL(g, xb, ya), p3 = toLL(g, xb, yb), p4 = toLL(g, xa, yb);
+        feats.push({ type:'Feature', properties:{ p:l, lv:lv, dp:1 - lv / (PS - 1) }, geometry:{ type:'Polygon', coordinates:[[p1, p2, p3, p4, p1]] } });
+        i = i1 + 1;
+      }
+    }
+    return { type:'FeatureCollection', features:feats };
+  }
+  function buildNet(g) {
+    var N = g.N, n = N * N, acc = g.acc, par = g.par, ord = g.ord, no = g.nord, H = g.H, lab = g.lab, sea = g.sea, cs = g.cs, D = 2 * g.half, k, t;
+    var vals = []; for (k = 0; k < n; k++) if (!sea[k] && lab[k] <= 0) vals.push(acc[k]);
+    if (vals.length < 50) return null;
+    var arr = Float32Array.from(vals).sort(), thr = Math.max(18, arr[Math.floor(arr.length * 0.965)] || 18);
+    var S = Math.max(cs * 7, D * 0.06), pl = new Float32Array(n);
+    for (t = no - 1; t >= 0; t--) { var c = ord[t], p = par[c]; if (p < 0) continue;
+      var dx = (p % N) - (c % N), dy = ((p / N) | 0) - ((c / N) | 0), st = cs * ((dx && dy) ? 1.4142 : 1);
+      if (pl[c] + st > pl[p]) pl[p] = pl[c] + st; }
+    var out = [], s = Math.max(cs * 1.2, D * 0.010), ca = Math.cos(0.5), sa = Math.sin(0.5);
+    var lift = Math.min(0.35, Math.max(0.06, cs * 0.015));           /* v6.8z25: menempel rapat ke permukaan, bukan melayang */
+    var SUB = 3;                                                     /* titik tengah disisipkan agar garis mengikuti lekuk kontur, bukan lurus memotong lereng */
+    function put(ax, ay, az, bx, by, bz, a0, a1, w) { out.push(ax, ay, az, bx, by, bz, a0, a1, 2, w); }
+    for (k = 0; k < n; k++) {
+      var pp = par[k]; if (pp < 0 || sea[k] || lab[k] > 0 || !(acc[k] >= thr)) continue;
+      var xk = -g.half + (k % N) * cs, yk = -g.half + ((k / N) | 0) * cs, xp = -g.half + (pp % N) * cs, yp = -g.half + ((pp / N) | 0) * cs;
+      var an = g.an[k], a1 = 0.28 + 0.5 * an;
+      /* drape: sisipkan titik antara & sampel tinggi bilinear supaya segmen menempel relief, bukan lurus dari node-ke-node */
+      var px = xk, py = yk, pz = bil(g, H, px, py); if (pz !== pz) pz = H[k]; pz += lift;
+      for (var ss = 1; ss <= SUB; ss++) {
+        var fr = ss / SUB, qx = xk + (xp - xk) * fr, qy = yk + (yp - yk) * fr, qz = bil(g, H, qx, qy);
+        if (qz !== qz) qz = H[k] + (H[pp] - H[k]) * fr;
+        qz += lift;
+        put(px, py, pz, qx, qy, qz, a0_(a1, (ss - 1) / SUB), a0_(a1, ss / SUB), 0.7 + 1.5 * an);
+        px = qx; py = qy; pz = qz;
+      }
+      if (an > 0.12 && Math.floor(pl[k] / S) !== Math.floor(pl[pp] / S)) {      /* panah menuju hilir */
+        var ex2 = xp - xk, ey2 = yp - yk, el = Math.sqrt(ex2 * ex2 + ey2 * ey2) || 1, ux = ex2 / el, uy = ey2 / el, nx = -uy, ny = ux;
+        var mx = (xk + xp) / 2, my = (yk + yp) / 2, mzh = bil(g, H, mx, my); if (mzh !== mzh) mzh = (H[k] + H[pp]) / 2; var mz = mzh + lift;
+        put(mx, my, mz, mx - s * (ux * ca - nx * sa), my - s * (uy * ca - ny * sa), mz, 0.9, 0.9, 1.1);
+        put(mx, my, mz, mx - s * (ux * ca + nx * sa), my - s * (uy * ca + ny * sa), mz, 0.9, 0.9, 1.1);
+      }
+    }
+    return out.length ? Float32Array.from(out) : null;
+  }
+  function a0_(a1, f) { return a1 * (0.35 + 0.65 * f); }   /* interpolasi alpha sepanjang sub-segmen drape (pangkal lebih pudar, ujung lebih jelas) */
+
+  /* ───────────── simulasi tetes ───────────── */
+  function ripple(x, y, l) { var rp = R.rp, r = rp.n; rp.n = (r + 1) % RMAX; rp.x[r] = x; rp.y[r] = y; rp.l[r] = l; rp.age[r] = 0; }
+  function spawn(i, rnd) {
+    var g = R.grid, P = R.P, hf = fallH(g);
+    for (var a = 0; a < 8; a++) {
+      var x = (Math.random() * 2 - 1) * g.half * 0.94, y = (Math.random() * 2 - 1) * g.half * 0.94, k = nk(g, x, y);
+      if (k < 0 || g.sea[k]) continue;
+      P.x[i] = x; P.y[i] = y; P.ch[i] = bil(g, g.H, x, y); P.tn[i] = 0; P.tacc[i] = 0; P.dacc[i] = 0; P.trav[i] = 0; P.hd[i] = 0; P.wf[i] = 1;
+      P.life[i] = 4 + Math.random() * 5;
+      if (rnd && Math.random() < 0.7) { if (g.lab[k] > 0) continue; P.st[i] = 2; P.tm[i] = Math.random() * P.life[i] * 0.9; }
+      else { P.st[i] = 1; P.pz[i] = hf * (rnd ? Math.random() : 1); }
+      return;
+    }
+    P.st[i] = 0;
+  }
+  function initParticles() { alloc(); for (var i = 0; i < PMAX; i++) { R.P.st[i] = 0; spawn(i, true); } }
+  function pushTrail(P, i, x, y, h) {
+    var hd = (P.hd[i] + 1) % K; P.hd[i] = hd; var b = i * K + hd; P.tx[b] = x; P.ty[b] = y; P.th[b] = h; if (P.tn[i] < K) P.tn[i]++;
+  }
+  function land(i) {
+    var g = R.grid, P = R.P, x = P.x[i], y = P.y[i], k = nk(g, x, y);
+    if (k < 0 || g.sea[k]) { P.st[i] = 0; return; }
+    if (g.lab[k] > 0) { ripple(x, y, g.lab[k]); P.st[i] = 0; return; }          /* jatuh di genangan: riak */
+    var hh = bil(g, g.H, x, y); if (hh === hh) P.ch[i] = hh;
+    P.st[i] = 2; P.tm[i] = 0; P.tn[i] = 0; P.tacc[i] = 0; P.dacc[i] = 0; P.trav[i] = 0; pushTrail(P, i, x, y, P.ch[i]);
+  }
+  function step(dt) {
+    var g = R.grid, P = R.P; if (!g || !P) return;
+    var nAct = activeCount(), D = 2 * g.half, hf = fallH(g), vFall = hf / 0.5, vmax = D * 0.055, dT = Math.max(g.cs * 0.9, D * 0.0045), maxTrav = D * 0.5, rp = R.rp, r;
+    for (r = 0; r < RMAX; r++) if (rp.age[r] < 1.5) rp.age[r] += dt;
+    for (var i = 0; i < PMAX; i++) {
+      if (i >= nAct) { if (P.st[i]) { P.st[i] = 0; P.tn[i] = 0; } continue; }
+      if (P.st[i] === 0) spawn(i, false);
+      var s = P.st[i];
+      if (s === 1) {
+        P.pz[i] -= vFall * dt; if (P.pz[i] <= 0) land(i);
+      } else if (s === 2) {
+        var x = P.x[i], y = P.y[i], k = nk(g, x, y);
+        if (k < 0 || g.sea[k]) { P.st[i] = 3; continue; }
+        if (g.lab[k] > 0) { ripple(x, y, g.lab[k]); P.st[i] = 3; continue; }  /* aliran masuk genangan: air menyatu */
+        var vx = bil(g, g.vx, x, y), vy = bil(g, g.vy, x, y);
+        if (vx !== vx || vy !== vy) { P.st[i] = 3; continue; }
+        var vl = Math.sqrt(vx * vx + vy * vy); if (vl < 0.05) { P.st[i] = 3; continue; }   /* punggung bukit / stagnasi */
+        var stp = vmax * g.sp[k] * dt; x += vx / vl * stp; y += vy / vl * stp; P.x[i] = x; P.y[i] = y;
+        var hh = bil(g, g.H, x, y); if (hh === hh) P.ch[i] = hh; else { P.st[i] = 3; continue; }
+        P.wf[i] = 0.8 + 1.3 * g.an[k]; P.dacc[i] += stp; P.trav[i] += stp;
+        if (P.dacc[i] >= dT) { P.dacc[i] -= dT; pushTrail(P, i, x, y, P.ch[i]); }
+        P.tm[i] += dt; if (P.trav[i] > maxTrav || P.tm[i] > P.life[i]) P.st[i] = 3;
+      } else if (s === 3) {
+        P.tacc[i] += dt;
+        if (P.tacc[i] >= TS) { P.tacc[i] -= TS; if (P.tn[i] > 0) P.tn[i]--; }
+        if (P.tn[i] === 0) P.st[i] = 0;
+      }
+    }
+  }
+  /* ───────────── RENDER NATIVE (draped) — v6.8z28 ───────────── */
+  var SRC_NET = 't3d-rain-net', SRC_POND = 't3d-rain-pond', SRC_TRL = 't3d-rain-trl';
+  var L_POT = 't3d-rain-pot', L_POND = 't3d-rain-pond-f', L_NET = 't3d-rain-net-l', L_TRL = 't3d-rain-trl-l', L_RIP = 't3d-rain-rip-l';
+  var LAYERS = [L_POT, L_POND, L_NET, L_TRL, L_RIP], SOURCES = [SRC_POND, SRC_NET, SRC_TRL];
+  var EMPTY = { type:'FeatureCollection', features:[] };
+  var LW = ['interpolate', ['linear'], ['zoom'], 12, ['*', ['get', 'w'], 0.6], 16, ['*', ['get', 'w'], 1.5], 19, ['*', ['get', 'w'], 3]];
+
+  function toLL(g, x, y) {            /* koordinat lokal (m) → [lng, lat] */
+    var mx = g.ox + x * g.u, my = g.oy - y * g.u;
+    return [mx * 360 - 180, 360 / Math.PI * Math.atan(Math.exp((1 - 2 * my) * Math.PI)) - 90];
+  }
+  function netGeo(g, arr) {           /* segmen alur → MultiLineString per ember (opasitas × lebar) */
+    if (!arr) return EMPTY;
+    var n = arr.length / FL, bk = {}, i, o;
+    for (i = 0; i < n; i++) {
+      o = i * FL; var a = (arr[o + 6] + arr[o + 7]) / 2, w = arr[o + 9];
+      var ai = Math.max(0, Math.min(4, Math.floor(a / 0.2))), wi = w < 1.1 ? 0 : (w < 1.7 ? 1 : 2), key = ai * 3 + wi, f = bk[key];
+      if (!f) f = bk[key] = { type:'Feature', properties:{ a:(ai + 0.5) * 0.2, w:[0.9, 1.4, 2.0][wi] }, geometry:{ type:'MultiLineString', coordinates:[] } };
+      f.geometry.coordinates.push([toLL(g, arr[o], arr[o + 1]), toLL(g, arr[o + 3], arr[o + 4])]);
+    }
+    return { type:'FeatureCollection', features:Object.keys(bk).map(function(k) { return bk[k]; }) };
+  }
+  function trailGeo(g) {              /* jejak aliran (tetes yang sudah mendarat) + riak di genangan */
+    var P = R.P, nAct = activeCount(), cap = MOBILE ? 320 : 850, used = 0, bk = {}, i, k, b;
+    var AL = [0.85, 0.6, 0.38, 0.18];
+    for (i = 0; i < nAct && used < cap; i++) {
+      var s = P.st[i]; if (s < 2) continue; var cnt = P.tn[i]; if (cnt < 1) continue;
+      var wc = (P.wf[i] || 1) < 1.3 ? 0 : 1, base = i * K, hd = P.hd[i], pts = [toLL(g, P.x[i], P.y[i])];
+      for (k = 0; k < cnt; k++) { var q = base + ((hd - k + K) % K); pts.push(toLL(g, P.tx[q], P.ty[q])); }
+      used++;
+      var nseg = pts.length - 1, b0 = 0;
+      for (b = 0; b < 4; b++) {
+        var b1 = Math.round((b + 1) * nseg / 4); if (b1 <= b0) continue;
+        var key = b * 2 + wc, f = bk[key];
+        if (!f) f = bk[key] = { type:'Feature', properties:{ k:'t', a:AL[b], w:wc ? 1.9 : 1.2 }, geometry:{ type:'MultiLineString', coordinates:[] } };
+        f.geometry.coordinates.push(pts.slice(b0, b1 + 1)); b0 = b1;
+      }
+    }
+    var feats = Object.keys(bk).map(function(kk) { return bk[kk]; });
+    var rp = R.rp, rr0 = Math.max(0.6, g.cs * 0.3), rr1 = Math.max(3, g.cs * 1.8), rg = [[], []], r, q2;
+    for (r = 0; r < RMAX; r++) {
+      var ag = rp.age[r]; if (ag >= 1.0) continue; var rad = rr0 + (rr1 - rr0) * ag, ring = [];
+      for (q2 = 0; q2 <= RSEG; q2++) { var th = q2 / RSEG * 6.2832; ring.push(toLL(g, rp.x[r] + Math.cos(th) * rad, rp.y[r] + Math.sin(th) * rad)); }
+      rg[ag < 0.5 ? 0 : 1].push(ring);
+    }
+    if (rg[0].length) feats.push({ type:'Feature', properties:{ k:'r', a:0.75, w:1 }, geometry:{ type:'MultiLineString', coordinates:rg[0] } });
+    if (rg[1].length) feats.push({ type:'Feature', properties:{ k:'r', a:0.35, w:1 }, geometry:{ type:'MultiLineString', coordinates:rg[1] } });
+    return { type:'FeatureCollection', features:feats };
+  }
+  function pondStep(b) {
+    var p = Math.min(1, R.clock / b.dur), pe = 1 - (1 - p) * (1 - p), f = 0.04 + 0.96 * pe;
+    return Math.max(0, Math.min(PS - 1, Math.floor(f * (PS - 1) + 1e-6)));
+  }
+  function pushPondFilter(force) {    /* air naik = sel dgn lv ≤ langkah level genangan sekarang */
+    var m = R.map, g = R.grid; if (!m || !g || !m.getLayer(L_POND)) return;
+    var ps = g.ponds.slice(0, 80), steps = ps.map(pondStep), key = steps.join(',');
+    if (!force && key === R.pondKey) return; R.pondKey = key;
+    var f; if (!ps.length) f = ['==', ['get', 'p'], -1];
+    else { f = ['any']; ps.forEach(function(b, ix) { f.push(['all', ['==', ['get', 'p'], ix + 1], ['<=', ['get', 'lv'], steps[ix]]]); }); }
+    try { m.setFilter(L_POND, f); } catch (e) { console.warn('[3D hujan] filter', e); }
+  }
+  function pushTrails() {
+    var m = R.map, g = R.grid, src = m && m.getSource(SRC_TRL); if (!src || !g || !R.P) return;
+    try { src.setData(trailGeo(g)); } catch (e) { console.warn('[3D hujan] jejak', e); }
+  }
+  function applyVis() {
+    var m = R.map; if (!m) return;
+    try {
+      if (m.getLayer(L_POT)) m.setLayoutProperty(L_POT, 'visibility', R.showPond ? 'visible' : 'none');
+      if (m.getLayer(L_POND)) m.setLayoutProperty(L_POND, 'visibility', R.showPond ? 'visible' : 'none');
+      if (m.getLayer(L_NET)) m.setLayoutProperty(L_NET, 'visibility', R.showNet ? 'visible' : 'none');
+    } catch (e) {}
+  }
+  function ensureNative(m) {
+    if (!m.getSource(SRC_POND)) m.addSource(SRC_POND, { type:'geojson', data:EMPTY, tolerance:0, buffer:0 });
+    if (!m.getSource(SRC_NET)) m.addSource(SRC_NET, { type:'geojson', data:EMPTY, tolerance:0 });
+    if (!m.getSource(SRC_TRL)) m.addSource(SRC_TRL, { type:'geojson', data:EMPTY, tolerance:0 });
+    var rnd = { 'line-cap':'round', 'line-join':'round' };
+    if (!m.getLayer(L_POT)) m.addLayer({ id:L_POT, type:'fill', source:SRC_POND, paint:{ 'fill-color':'#5ab4ff', 'fill-opacity':0.14, 'fill-antialias':false } });
+    if (!m.getLayer(L_POND)) m.addLayer({ id:L_POND, type:'fill', source:SRC_POND, filter:['==', ['get', 'p'], -1],
+      paint:{ 'fill-color':['interpolate', ['linear'], ['get', 'dp'], 0, '#4aa8f2', 1, '#0b3f94'], 'fill-opacity':0.74, 'fill-antialias':false } });
+    if (!m.getLayer(L_NET)) m.addLayer({ id:L_NET, type:'line', source:SRC_NET, layout:rnd, paint:{ 'line-color':'#58d3ff', 'line-opacity':['get', 'a'], 'line-width':LW } });
+    if (!m.getLayer(L_TRL)) m.addLayer({ id:L_TRL, type:'line', source:SRC_TRL, filter:['==', ['get', 'k'], 't'], layout:rnd,
+      paint:{ 'line-color':['interpolate', ['linear'], ['get', 'a'], 0.18, '#2f7bf0', 0.85, '#c4efff'], 'line-opacity':['min', 1, ['+', 0.15, ['get', 'a']]], 'line-width':LW } });
+    if (!m.getLayer(L_RIP)) m.addLayer({ id:L_RIP, type:'line', source:SRC_TRL, filter:['==', ['get', 'k'], 'r'], layout:rnd,
+      paint:{ 'line-color':'#eaf9ff', 'line-opacity':['get', 'a'], 'line-width':['interpolate', ['linear'], ['zoom'], 12, 0.6, 18, 1.6] } });
+    applyVis();
+  }
+  function removeNative(m) {
+    if (!m) return;
+    LAYERS.forEach(function(id) { try { if (m.getLayer(id)) m.removeLayer(id); } catch (e) {} });
+    SOURCES.forEach(function(id) { try { if (m.getSource(id)) m.removeSource(id); } catch (e) {} });
+  }
+  function setStatic(g) {             /* dipanggil tiap regrid: alur + genangan (statis), jejak dikosongkan */
+    var m = R.map; if (!m) return; ensureNative(m);
+    var pn = g && R.pondD, nt = g && R.netArr;
+    try { m.getSource(SRC_NET).setData(nt ? netGeo(g, R.netArr) : EMPTY); } catch (e) { console.warn('[3D hujan] net', e); }
+    try { m.getSource(SRC_POND).setData(pn || EMPTY); } catch (e) { console.warn('[3D hujan] genangan', e); }
+    if (!g) { try { m.getSource(SRC_TRL).setData(EMPTY); } catch (e) {} }
+    R.pondKey = ''; pushPondFilter(true);
+  }
+
+  /* ── tetesan yang sedang jatuh: kanvas 2D; titik dasar dari map.project() (= permukaan medan), tinggi jatuh dalam piksel ── */
+  function sizeCanvas() {
+    var c = R.cv, m = R.map; if (!c || !m) return; var cv = m.getCanvas(), d = window.devicePixelRatio || 1;
+    var w = Math.round((cv.clientWidth || 800) * d), h = Math.round((cv.clientHeight || 600) * d);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  }
+  function ensureCanvas(m) {
+    if (R.cv && R.cv.parentNode) return;
+    var c = document.createElement('canvas'); c.id = 't3d-rain-cv';
+    c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3';
+    m.getContainer().appendChild(c); R.cv = c; sizeCanvas();
+  }
+  function removeCanvas() { if (R.cv && R.cv.parentNode) R.cv.parentNode.removeChild(R.cv); R.cv = null; }
+  function drawFall() {
+    var c = R.cv, m = R.map, g = R.grid, P = R.P; if (!c || !m) return;
+    sizeCanvas(); var ctx = c.getContext('2d'), d = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height);
+    if (!R.on || !g || !P) return;
+    var pitch = (m.getPitch() || 0) * Math.PI / 180, lat = m.getCenter().lat, t = i01();
+    var ppm = 512 * Math.pow(2, m.getZoom()) / (40075016.686 * Math.cos(lat * Math.PI / 180));
+    var hf = fallH(g), Hpx = Math.max(16, Math.min(150, ppm * hf * Math.max(0.35, Math.sin(pitch)))), Lpx = Hpx * (0.16 + 0.12 * t);
+    var cw = c.width / d, ch = c.height / d, nAct = activeCount(), cap = MOBILE ? 450 : 900, used = 0, i;
+    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(215,236,255,' + (0.35 + 0.4 * t).toFixed(2) + ')'; ctx.beginPath();
+    for (i = 0; i < nAct && used < cap; i++) {
+      if (P.st[i] !== 1) continue;
+      var pt; try { pt = m.project(toLL(g, P.x[i], P.y[i])); } catch (e) { pt = null; }
+      if (!pt || pt.x < -20 || pt.x > cw + 20 || pt.y < -170 || pt.y > ch + 20) continue;
+      var hh = P.pz[i] / hf * Hpx;
+      ctx.moveTo(pt.x - 0.2 * hh, pt.y - hh); ctx.lineTo(pt.x - 0.2 * (hh + Lpx), pt.y - (hh + Lpx)); used++;
+    }
+    ctx.stroke();
+  }
+  function frame() {                  /* dipanggil tiap frame render peta selama hujan aktif */
+    if (!R.on || !R.map) return;
+    var g = R.grid, P = R.P, now = performance.now(), dt = Math.min(0.05, Math.max(0, (now - R.t0) / 1000)); R.t0 = now;
+    if (g && P) {
+      R.clock += dt * (0.65 + 0.7 * i01()); R.tt += dt; step(dt);
+      if ((++R.frame % 30) === 0) { var sg = sigNow(); if (R.sig !== sg) { R.sig = sg; sched(300); } }
+      if (now - R.tU > (MOBILE ? 140 : 80)) { R.tU = now; pushTrails(); }
+      if (now - R.tF > 250) { R.tF = now; pushPondFilter(false); }
+      drawFall();
+    }
+    try { R.map.triggerRepaint(); } catch (e) {}   /* animasi berkelanjutan selama hujan aktif */
+  }
+
+  /* ───────────── grid ulang saat kamera berhenti / relief berganti ───────────── */
+  var _tm = null;
+  function sched(ms) { if (_tm) clearTimeout(_tm); _tm = setTimeout(function() { _tm = null; regrid(); }, ms || 250); }
+  function dxfLayerActive() {
+    try { return typeof _shpLayers !== 'undefined' && typeof _t3dLayerVisible === 'function' && _shpLayers.some(function(l) { return l.sourceType === 'dxf' && _t3dLayerVisible(l); }); } catch (e) { return false; }
+  }
+  function clearMarkers() { R.markers.forEach(function(mk) { try { mk.remove(); } catch (e) {} }); R.markers = []; }
+  function updateMarkers() {
+    clearMarkers(); var g = R.grid, m = R.map; if (!R.on || !g || !m || !R.showPond || !window.maplibregl || !maplibregl.Marker) return;
+    var MC = maplibregl.MercatorCoordinate;
+    g.ponds.slice(0, 6).forEach(function(b, ix) {
+      try {
+        var el = document.createElement('div'); el.textContent = String(ix + 1);
+        el.style.cssText = 'width:20px;height:20px;border-radius:50%;background:#0b5fd1;color:#fff;font:700 11px/16px Inter,system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.55);pointer-events:none';
+        var ll = new MC(g.ox + b.cx * g.u, g.oy - b.cy * g.u, 0).toLngLat();
+        R.markers.push(new maplibregl.Marker({ element: el }).setLngLat(ll).addTo(m));
+      } catch (e) {}
+    });
+  }
+  function updateInfo() {
+    var el = $('t3d-rain-info'), hb = $('t3d-rain-dxf'); if (!el) return;
+    var g = R.grid; if (!R.on || !g) { el.style.display = 'none'; if (hb) hb.style.display = 'none'; return; }
+    var h = [], src = g.direct ? (g.tif ? 'DEM TIF' : 'kontur DXF') + ' (sel ≈ ' + fmt(g.cs, 1) + ' m)' : 'DEM global (sel ≈ ' + fmt(g.cs, 0) + ' m)';
+    h.push('<b>Relief:</b> ' + src);
+    var ps = g.ponds;
+    if (!ps.length) h.push('Tidak ada cekungan tertutup (≥ ' + (g.direct ? '0,15' : fmt(Math.max(0.5, 0.03 * g.cs), 1)) + ' m) di area tampil — air mengalir keluar.');
+    else {
+      var A = 0, V = 0; ps.forEach(function(b) { A += b.area; V += b.vol; });
+      h.push('<b>Genangan:</b> ' + ps.length + ' lokasi · ' + fmt(A / 1e4, 2) + ' ha · ±' + fmt(V) + ' m³');
+      ps.slice(0, 5).forEach(function(b, ix) {
+        h.push('<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#0b5fd1;color:#fff;font:700 9px/14px sans-serif;text-align:center;margin-right:4px">' + (ix + 1) + '</span>' +
+               fmt(b.area / 1e4, 2) + ' ha · maks ' + fmt(b.maxD, 1) + ' m · penuh ±' + fmt(b.rmm, b.rmm < 10 ? 1 : 0) + ' mm hujan');
+      });
+      if (ps.length > 5) h.push('… +' + (ps.length - 5) + ' genangan lebih kecil');
+    }
+    el.innerHTML = h.join('<br>'); el.style.display = '';
+    if (hb) hb.style.display = (!g.direct && dxfLayerActive()) ? '' : 'none';
+  }
+  function regrid() {
+    if (!R.on || !R.map) return;
+    var res; try { res = buildGrid(); } catch (e) { console.warn('[3D hujan] grid', e); status('⚠ Hujan: relief gagal dibaca'); return; }
+    if (res === 'zoom') { R.grid = null; setStatic(null); drawFall(); clearMarkers(); updateInfo(); status('Hujan: perbesar peta (zoom ≥ ' + MINZ + ')'); return; }
+    if (res === 'wait' || !res) { if (R.tries++ < 10) setTimeout(regrid, 700); else status('Hujan: data medan belum tersedia'); return; }
+    R.tries = 0; status('');
+    var old = R.grid; R.grid = res; R.sig = sigNow();
+    try { R.netArr = buildNet(res); } catch (e2) { console.warn('[3D hujan] net', e2); R.netArr = null; }
+    try { R.pondD = buildPonds(res); } catch (e3) { console.warn('[3D hujan] air', e3); R.pondD = null; }
+    setStatic(res);
+    updateInfo(); updateMarkers();
+    if (!old || !R.P) { initParticles(); return; }
+    var P = R.P;   /* pindahkan posisi tetes ke kerangka lokal baru (tetap di lokasi geografis yang sama) */
+    for (var i = 0; i < PMAX; i++) {
+      if (!P.st[i]) continue;
+      var mx = old.ox + P.x[i] * old.u, my = old.oy - P.y[i] * old.u, nx = (mx - res.ox) / res.u, ny = -(my - res.oy) / res.u;
+      P.tn[i] = 0;
+      var kk = nk(res, nx, ny); if (kk < 0 || res.sea[kk]) { P.st[i] = 0; continue; }
+      P.x[i] = nx; P.y[i] = ny; var hh = bil(res, res.H, nx, ny); if (hh === hh) P.ch[i] = hh; else P.st[i] = 0;
+      if (P.st[i] === 2) { P.dacc[i] = 0; P.trav[i] = 0; }
+    }
+    var rp = R.rp; if (rp) rp.age.fill(9);
+  }
+  function toTop() {
+    var m = R.map; if (!m || !m.getLayer(L_RIP) || R._mv) return;
+    var ord = m.style && m.style._order; if (!ord || ord[ord.length - 1] === L_RIP) return;
+    R._mv = true; try { LAYERS.forEach(function(id) { if (m.getLayer(id)) m.moveLayer(id); }); } catch (e) {} setTimeout(function() { R._mv = false; }, 0);
+  }
+  function ensureLayer(m) {
+    alloc();
+    if (R.map !== m) { removeCanvas(); R.map = m; R.grid = null; R.sig = ''; }
+    ensureNative(m); ensureCanvas(m);
+    if (!m.__rainBound) {
+      m.__rainBound = true;
+      m.on('moveend', function() { if (R.on && R.map === m) sched(250); });
+      m.on('sourcedata', function(e) { if (R.on && R.map === m && e && e.sourceId && /dem/i.test(e.sourceId) && e.tile) sched(700); });
+      m.on('styledata', function() { if (R.on && R.map === m) { try { ensureNative(m); } catch (e) {} toTop(); } });
+      m.on('render', function() { if (R.on && R.map === m) frame(); });
+      m.on('resize', function() { if (R.map === m) sizeCanvas(); });
+    }
+    toTop();
+  }
+
+  /* ───────────── UI ───────────── */
+  function syncUi() {
+    var cb = $('t3d-rain'); if (cb) cb.checked = R.on;
+    var b = $('t3d-rainbtn'); if (b) b.classList.toggle('on', R.on);
+    var s = $('t3d-rain-i'); if (s && +s.value !== R.I) s.value = R.I;
+    var v = $('t3d-rain-v'); if (v) v.textContent = label(R.I);
+    var w = $('t3d-rain-box'); if (w) w.style.opacity = R.on ? '1' : '.55';
+    var cp = $('t3d-rain-pond'); if (cp) cp.checked = R.showPond;
+    var cn = $('t3d-rain-net'); if (cn) cn.checked = R.showNet;
+    updateInfo();
+  }
+  window.t3dRainSet = function(v) { R.I = Math.max(1, Math.min(100, +v || 1)); syncUi(); if (R.on && R.map) R.map.triggerRepaint(); };
+  window.t3dRainOpt = function(k, v) {
+    if (k === 'pond') R.showPond = !!v; else if (k === 'net') R.showNet = !!v;
+    applyVis(); updateMarkers(); if (R.on && R.map) R.map.triggerRepaint();
+  };
+  window.t3dRainUseDxf = function() {          /* tombol: relief mengikuti kontur DXF agar hujan membaca DXF */
+    var cb = $('t3d-dxfdem'); if (cb) cb.checked = true;
+    try { if (typeof window.t3dToggleDxfDem === 'function') window.t3dToggleDxfDem(true); } catch (e) { console.warn('[3D hujan]', e); }
+  };
+  window.t3dRainToggle = function(on, fromBtn) {
+    var m = window._t3d && _t3d.map;
+    if (on && !m) { R.on = false; syncUi(); return; }
+    if (on) {
+      try { ensureLayer(m); } catch (e) { console.warn('[3D hujan]', e); R.on = false; syncUi(); status('⚠ Hujan: tunggu peta selesai dimuat'); return; }
+      R.on = true; R.t0 = performance.now(); R.frame = 0; R.tries = 0; R.clock = 0; R.tt = 0; syncUi();
+      if (fromBtn) {   /* tombol di bilah atas: tampilkan panel Kamera supaya slider terlihat */
+        try { var sd = $('t3d-side'); if (sd && sd.classList.contains('hide')) sd.classList.remove('hide'); if (typeof t3dTab === 'function') t3dTab('kam'); } catch (e2) {}
+      }
+      regrid(); m.triggerRepaint();
+    } else {
+      R.on = false; clearMarkers(); syncUi(); status(''); removeNative(R.map); removeCanvas();
+      if (R.map) { try { R.map.triggerRepaint(); } catch (e3) {} }
+    }
+  };
+  window.t3dRainRefresh = function() { if (R.on) sched(50); };
+  /* reset saat 3D Medan dibuka / ditutup (peta dibuang → layer ikut hilang) */
+  var _open = window.openTerrain3D;
+  if (typeof _open === 'function') window.openTerrain3D = function() { R.on = false; clearMarkers(); R.map = null; R.grid = null; R.sig = ''; syncUi(); return _open.apply(this, arguments); };
+  var _close = window.closeTerrain3D;
+  if (typeof _close === 'function') window.closeTerrain3D = function() { R.on = false; clearMarkers(); R.map = null; R.grid = null; if (_tm) { clearTimeout(_tm); _tm = null; } syncUi(); return _close.apply(this, arguments); };
+  syncUi();
+  R.sim = { buildGrid:buildGrid, analyse:analyse, buildNet:buildNet, buildPonds:buildPonds, netGeo:netGeo, trailGeo:trailGeo, toLL:toLL, step:step, spawn:spawn, initParticles:initParticles, bil:bil, nk:nk, activeCount:activeCount, alloc:alloc, levelNow:levelNow };
+})();
 </script>
 </body>
 </html>
