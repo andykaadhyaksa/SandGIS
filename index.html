@@ -37497,7 +37497,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
     });
   });
   curRgb=extraRgb||null;
-  (extraLines||[]).forEach(function(cs){ addLine(cs,{}); });
+  (extraLines||[]).forEach(function(cs){ curRgb=(cs&&cs.__rgb)||extraRgb||null; addLine(cs,{}); });
   function addLine(cs,p){
         /* v6.8z15: saat ekspor DXF (_zeroOk) elevasi 0 yang tertulis eksplisit dianggap Z asli (mis. cincin atas bench di +0,00 m); tampilan biasa tetap menganggap 0 = tanpa Z */
         var ZO=!!(typeof _t3d!=='undefined' && _t3d._zeroOk);
@@ -37589,7 +37589,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
       var flat=[], verts=[], holes=[], hp=[];
       P.pts.forEach(function(q){ flat.push(q[0],q[1]); verts.push(q); });
       P.kids.forEach(function(k){ holes.push(verts.length); hp.push(L[k].pts); L[k].pts.forEach(function(q){ flat.push(q[0],q[1]); verts.push(q); }); skip[k]=1; });
-      regions.push({floor:true, outer:P.pts, holes:hp, hb:hp.map(bbox), verts:verts, idx:_t3dEarcut(flat,holes,2), bb:bbox(P.pts)}); skip[pi]=1; capped++;
+      regions.push({lid:P0.lid, floor:true, outer:P.pts, holes:hp, hb:hp.map(bbox), verts:verts, idx:_t3dEarcut(flat,holes,2), bb:bbox(P.pts)}); skip[pi]=1; capped++;
       /* lereng kolam: dua garis tertutup bersarang (bibir → dasar) disambung jadi pita segitiga (loft), tanpa Delaunay */
       P.kids.forEach(function(k){ var K=L[k]; if (K.kids.length!==1 && !(K.kids.length>=1)) return;
         var big=K.kids.slice().sort(function(x,y){ return L[y].area-L[x].area; })[0], Bk=L[big];
@@ -37607,7 +37607,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
           else { idx.push(i%nA, nA+(j0+j)%nB, nA+(j0+j+1)%nB); j++; cj++; }
         }
         var hp2=K.kids.map(function(c){ return L[c].pts; });
-        regions.push({outer:K.pts, holes:hp2, hb:hp2.map(bbox), verts:v2, idx:idx, bb:bbox(K.pts)}); capped++; });
+        regions.push({lid:K.lid, outer:K.pts, holes:hp2, hb:hp2.map(bbox), verts:v2, idx:idx, bb:bbox(K.pts)}); capped++; });
     });
     /* 2) dasar kolam / garis tertutup terdalam lain: diisi penuh (bentuk zig-zag tetap eksak) */
     L.forEach(function(A,i){
@@ -37615,7 +37615,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
       var zA=zr(A.pts); if (zA[1]-zA[0]>FLOOR_ZR) return;   /* garis batas/crest yang miring BUKAN dasar */
       var okA={}; okA[A.lid]=1; if (blocked(A.pts,[],okA)) return;
       var flat=[]; A.pts.forEach(function(q){ flat.push(q[0],q[1]); });
-      regions.push({floor:true, outer:A.pts, holes:[], hb:[], verts:A.pts, idx:_t3dEarcut(flat,null,2), bb:bbox(A.pts)}); capped++;
+      regions.push({lid:A.lid, floor:true, outer:A.pts, holes:[], hb:[], verts:A.pts, idx:_t3dEarcut(flat,null,2), bb:bbox(A.pts)}); capped++;
     });
   }
   var CELL=8;
@@ -37718,7 +37718,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
     for (var t=0;t<idx.length;t+=3) { if (items.length>=_T3D_SOLID_LIM) break;
       var a=verts[idx[t]], b=verts[idx[t+1]], c=verts[idx[t+2]];
       if (R.floor && Math.max(a[2],b[2],c[2])-Math.min(a[2],b[2],c[2])>FLATZ) continue;
-      items.push({r:[[a[3],a[4],a[2]],[b[3],b[4],b[2]],[c[3],c[4],c[2]],[a[3],a[4],a[2]]],c:rgb}); kept++; } });
+      items.push({r:[[a[3],a[4],a[2]],[b[3],b[4],b[2]],[c[3],c[4],c[2]],[a[3],a[4],a[2]]],c:((R.lid!=null&&lidRgb[R.lid])||rgb)}); kept++; } });   /* v6.8z42: lantai/tutup ikut warna layernya */
   return {n:kept,pts:pts.length,thr:thr,capped:capped,cap:capN};
 }
 async function _t3dBuildSolid(progress, opts) {
@@ -37760,8 +37760,10 @@ async function _t3dBuildSolid(progress, opts) {
     var xl=[], xrgb=null;
     for (var bi2=0; bi2<_ls.length; bi2++) {
       var bl2=_ls[bi2]; if (!_t3dLayerVisible(bl2) || !bl2.isBig || !bl2._srcFile || (_meshN && _noFaceBig.indexOf(bl2)<0)) continue;
-      xrgb=xrgb||_t3dHex2Rgb(bl2.solidColor||bl2.color||bl2.fillBaseColor);
-      try { await _t3dScanMeshBig(bl2, [], xrgb, progress, xl); } catch(e2) { console.warn('[3D solid] baca garis', e2); }
+      var _own=_t3dHex2Rgb(bl2.solidColor||bl2.color||bl2.fillBaseColor); xrgb=xrgb||_own;
+      var _xn0=xl.length;
+      try { await _t3dScanMeshBig(bl2, [], _own, progress, xl); } catch(e2) { console.warn('[3D solid] baca garis', e2); }
+      for (var _xj=_xn0; _xj<xl.length; _xj++) { try { xl[_xj].__rgb=_own; } catch(e3) {} }   /* v6.8z41: warna per layer untuk TIN dari garis */
     }
     var _pk=items.splice(_meshN,items.length-_meshN);   /* v6.8z17: segitiga TIN harus berada SEBELUM item kolam; sebelumnya TIN dianggap 'kolam' (tinggi mutlak, tidak menempel) → solid melayang */
     var tr=_t3dTinItems(items, xl, xrgb, _meshN?{only:_noFaceSmall}:null); if (!_meshN) _t3d._solidTypes={}; _pondItemStart=items.length; for (var _pj=0;_pj<_pk.length;_pj++) items.push(_pk[_pj]);

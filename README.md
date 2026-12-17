@@ -406,3 +406,9 @@ Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digam
 - Panel "Tampilan DXF di peta" (mode Solid): daftar "Warna solid per objek DXF" — pemilih warna untuk tiap layer DXF + tombol reset. Berlaku di peta 2D, Layout, dan 3D Medan (solid dibangun ulang otomatis).
 - Warna solid terpisah dari warna garis layer; tersimpan di file project (`solidColor`).
 - Solid TIN (dari garis kontur) kini juga berwarna per layer asal garis.
+
+## v6.8z41 — Warna solid benar-benar per objek
+- Layer DXF "mode besar" tanpa 3DFACE (solid dari garis kontur/TIN) sebelumnya semua memakai warna layer pertama; sekarang tiap layer memakai warna solidnya sendiri.
+
+## v6.8z42 — Warna dasar/lantai solid per layer
+- Lantai (dasar datar) dan penutup solid dari garis kini memakai warna solid layernya sendiri; sebelumnya memakai warna layer pertama sehingga dasar Candrian pond ikut warna West Pond.
