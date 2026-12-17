@@ -381,3 +381,23 @@ Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digam
   2. **Genangan (air menumpuk)**: priority-flood mengisi cekungan sampai titik limpas; selisihnya = kedalaman genangan (ambang 15 cm untuk DXF, ≥ 50 cm untuk DEM global; laut = titik buang, bukan genangan). Air digambar sebagai permukaan datar yang NAIK terhadap waktu dengan garis pantai tepat di perpotongan dengan medan, bayangan biru tipis = area potensial genangan, riak saat hujan jatuh, nomor biru di lokasi genangan. Panel menampilkan per genangan: luas, kedalaman maksimum, dan tinggi hujan (mm) yang dibutuhkan untuk penuh (volume ÷ luas tangkapan) + total luas & volume.
   3. **Arah aliran jelas**: akumulasi aliran D8 → jaringan alur (garis makin terang ke hilir + panah) yang makin tebal di alur besar; tetes mengalir mengikuti gradien lereng (area datar: mengikuti jalur D8 menuju titik limpas), jejak berbasis jarak sehingga panjang & konsisten, hilang saat masuk genangan / laut / keluar area. Tetesan jatuh miring (angin ringan).
   4. Opsi baru di panel: "Genangan (air menumpuk)" dan "Alur & arah aliran". Konsol: `_t3dRain.grid.ponds` (daftar genangan), `_t3dRain.I = 1..100`.
+
+## v6.8z35 — Perbaikan lag
+- Animasi hujan 3D dibatasi ±30 fps (sebelumnya memaksa render ulang seluruh peta tiap frame); pembaruan jejak aliran diperlambat.
+- DXF solid di peta 2D: ikut-geser langsung hanya untuk mesh ≤ 12.000 segitiga (sebelumnya 60.000); garis tepi segitiga hanya untuk mesh < 40.000.
+- Autosave: jeda minimum 30 dtk (sebelumnya 12 dtk) dan tunda 6 dtk setelah perubahan; cadangan berkala tiap 15 menit.
+
+## v6.8z36 — Lag banyak layer DXF/SHP
+- Penyebab utama: tiap layer ≤ 5000 fitur digambar sebagai SVG (1 elemen DOM per fitur). Beberapa layer DXF berarti puluhan ribu elemen → zoom/geser sangat lag (pada uji 22.000 elemen halaman bahkan mogok saat zoom).
+- Sekarang layer memakai Canvas bila > 1500 fitur ATAU total fitur layer SVG > 5000. Uji 5 layer × 4.400 segitiga: zoom lancar, tanpa mogok.
+
+## v6.8z37 — Layout: urutan kontur TIF vs DXF solid sama dengan Peta 1
+- Layout (Generate Peta) memaksa pane kontur TIF di z 480 (di atas DXF solid) walau di Peta 1 kontur diset "di bawah SHP/DXF". Sekarang pane kontur Layout memakai pane & z yang sama dengan Peta 1 (210 bila di bawah, 480 bila di atas).
+- Ekspor PNG/PDF Layout: kontur "di atas" kini digambar setelah layer vektor & solid; kontur "di bawah" tetap di bawah.
+
+## v6.8z38 — Label kontur TIF ikut aturan garis kontur
+- Label nilai kontur (Peta 1 & Layout) kini memakai pane per-layer TIF: bila "Sembunyikan GARIS kontur di bawah SHP/DXF" aktif, label ikut di bawah DXF solid (z 211); bila tidak, tetap di atas (z 490).
+
+## v6.8z39 — Layout: bentuk simbol legenda bebas diubah
+- Edit Legend: tiap item (titik, garis, poligon, layer SHP/DXF) punya pilihan "Tipe Simbol Legenda" / "Bentuk di Legenda": Otomatis (default), titik/lingkaran, lingkaran outline, kotak, persegi panjang, segitiga, belah ketupat, bintang, plus, bendera, pin, tanpa simbol, serta gaya garis (solid, putus-putus, panah, dst).
+- Warna isi, warna batas, tebal batas, dan opasitas tetap bisa diatur; "Otomatis" mengembalikan ke bentuk bawaan.

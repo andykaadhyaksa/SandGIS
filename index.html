@@ -6972,7 +6972,7 @@ function shpParseAndRender(buffers, baseName, callback) {
 
       // Otomatis pakai Canvas renderer untuk layer besar (>5000 fitur)
       // Canvas menggambar semua fitur ke satu <canvas> — jauh lebih ringan dari SVG
-      if (feats.length > 5000) {
+      if (_sgNeedCanvas(feats.length)) {
         try {
           layerObj._forceRenderer = L.canvas({ padding: 0.5 });
           console.info('[SHP] Canvas renderer aktif — ' + feats.length.toLocaleString() + ' fitur');
@@ -7064,7 +7064,7 @@ function _shpBuildLeafletLayer(geojson, opts, layerName) {
   // Canvas menggambar semua fitur ke 1 elemen <canvas> — jauh lebih ringan dari SVG
   var featCount = (geojson && geojson.features) ? geojson.features.length : 0;
   var rendererShp = opts._forceRenderer;
-  if (!rendererShp && featCount > 5000) {
+  if (!rendererShp && _sgNeedCanvas(featCount)) {
     try {
       rendererShp = L.canvas({ padding: 0.5 });
       console.info('[Layer] Canvas renderer aktif — ' + featCount.toLocaleString() + ' fitur (' + layerName + ')');
@@ -11338,7 +11338,7 @@ function dxfLoadFile() {
       // renderer alih-alih SVG default Leaflet. SVG membuat satu elemen DOM per
       // fitur — untuk ratusan ribu+ fitur ini sangat mahal (memory & lag render).
       // Canvas menggambar semua fitur ke satu <canvas>, jauh lebih hemat.
-      if (features.length > 5000) {
+      if (_sgNeedCanvas(features.length)) {
         try {
           layerObj._forceRenderer = L.canvas({ padding: 0.5 });
           console.info('[DXF] Memakai Canvas renderer (features: ' + features.length.toLocaleString() + ')');
@@ -17295,11 +17295,13 @@ function tifContourLabelRefresh(l) {
   var density = l.contourLabelDensity !== undefined ? l.contourLabelDensity : 2;
   if (density === 0) return;
 
-  if (!_map.getPane('tifContourLabelPane')) {
-    var lp = _map.createPane('tifContourLabelPane');
-    lp.style.zIndex = 490;
+  /* v6.8z38: pane label per-layer TIF; bila kontur "di bawah SHP/DXF" label ikut di bawah (z 211), selain itu 490 */
+  var _lblPane = 'tifContourLabelPane_' + String(l.id).replace(/[^a-zA-Z0-9]/g, '_');
+  if (!_map.getPane(_lblPane)) {
+    var lp = _map.createPane(_lblPane);
     lp.style.pointerEvents = 'none';
   }
+  _map.getPane(_lblPane).style.zIndex = l.contourBelowShp ? 211 : 490;
 
   var along     = !!l.contourLabelAlong;
   // offX = fraksi posisi sepanjang garis (0..100 → 0%..100% panjang garis)
@@ -17351,7 +17353,7 @@ function tifContourLabelRefresh(l) {
       'white-space:nowrap;line-height:1.4;'+bgStyle+'">'+text+'</span>';
     return L.marker([lat, lng], {
       icon: L.divIcon({ className:'', html:html, iconAnchor:[estW/2, ancY], iconSize:[estW, estH] }),
-      pane: 'tifContourLabelPane',
+      pane: _lblPane,
       interactive: false,
       keyboard: false
     });
@@ -22592,11 +22594,13 @@ function genInit() {
     if (!isVisibleInMain) return;
 
     // Buat pane kontur di genMap
-    if (!_genMap.getPane('genContourPane')) {
-      var gcp = _genMap.createPane('genContourPane');
-      gcp.style.zIndex = 480;
-    }
-    var genContourGroup = L.layerGroup({pane:'genContourPane'});
+    /* v6.8z37: pane kontur Layout = pane yang sama dgn peta utama (z 210 bila "kontur di bawah SHP/DXF", selain itu 480)
+       → urutan terhadap DXF solid (z 398) identik dgn Peta 1 */
+    var _gcpName = l._contourPaneName || ('genContourPane_' + String(l.id).replace(/[^a-zA-Z0-9]/g, '_'));
+    if (!_genMap.getPane(_gcpName)) _genMap.createPane(_gcpName);
+    _genMap.getPane(_gcpName).style.zIndex = l.contourBelowShp ? 210 : 480;
+    try { if (typeof _tifContourApplyZOnMap === 'function' && l._contourPaneName) _tifContourApplyZOnMap(l, _genMap); } catch (eZ) {}
+    var genContourGroup = L.layerGroup({pane:_gcpName});
     var _wMinor = l.contourWeightMinor != null ? l.contourWeightMinor : 0.8;
     var _wMajor = l.contourWeightMajor != null ? l.contourWeightMajor : 2.0;
     var _opBase = l.contourOpacity    != null ? l.contourOpacity / 100 : 0.70;
@@ -22612,7 +22616,7 @@ function genInit() {
           color: l.contourColor || '#e0a020',
           weight:  isMaj ? _wMajor : _wMinor,
           opacity: isMaj ? Math.min(1, _opBase*1.25) : _opBase,
-          pane: 'genContourPane'
+          pane: _gcpName
         }).addTo(genContourGroup);
       });
     }
@@ -22638,11 +22642,12 @@ function genInit() {
       try {
         var density = l.contourLabelDensity !== undefined ? l.contourLabelDensity : 2;
         if (density === 0) return;
-        if (!_genMap.getPane('genContourLabelPane')) {
-          var glp = _genMap.createPane('genContourLabelPane');
-          glp.style.zIndex = 490;
+        var _glblPane = 'genContourLabelPane_' + String(l.id).replace(/[^a-zA-Z0-9]/g, '_');
+        if (!_genMap.getPane(_glblPane)) {
+          var glp = _genMap.createPane(_glblPane);
           glp.style.pointerEvents = 'none';
         }
+        _genMap.getPane(_glblPane).style.zIndex = l.contourBelowShp ? 211 : 490;
         var g_along       = !!l.contourLabelAlong;
         var g_offAlongPct = l.contourLabelOffsetX || 0;
         var g_offCross    = l.contourLabelOffsetY || 0;
@@ -22684,7 +22689,7 @@ function genInit() {
             'white-space:nowrap;line-height:1.4;'+bgStyle+'">'+text+'</span>';
           return L.marker([lat, lng], {
             icon: L.divIcon({ className:'', html:html, iconAnchor:[estW/2, ancY], iconSize:[estW, estH] }),
-            pane: 'genContourLabelPane',
+            pane: _glblPane,
             interactive: false,
             keyboard: false
           });
@@ -22896,9 +22901,11 @@ function _symGet(id) {
 function genSetLegendSym(id, key, value) {
   if (!_genState.legendSymOverrides) _genState.legendSymOverrides = {};
   if (!_genState.legendSymOverrides[id]) _genState.legendSymOverrides[id] = {};
-  _genState.legendSymOverrides[id][key] = value;
+  if (key === 'symType' && value === 'auto') delete _genState.legendSymOverrides[id][key];   /* v6.8z39: "Otomatis" = kembali ke bentuk default */
+  else _genState.legendSymOverrides[id][key] = value;
   _genPersist();
   genRenderLegend(true);
+  try { if (key === 'symType' && typeof genRenderLegendEditor === 'function') genRenderLegendEditor(); } catch (e) {}
 }
 
 /* Reset override simbologi satu item ke auto */
@@ -23034,6 +23041,8 @@ function _resolveSymbol(item, geomKind) {
   var sc  = ov.strokeColor || item.outlineColor || item.color || '#888888';
   var sw  = ov.strokeWidth != null ? ov.strokeWidth : (item.outlineWeight || item.weight || 1.5);
   var st  = ov.symType     || _autoSymType(item, geomKind);
+  /* v6.8z39: simbol bentuk (titik/kotak/dll) pada item garis/poligon: isi tidak boleh pucat 22% bawaan poligon */
+  if (ov.symType && ov.fillOpacity == null && /^(circle-fill|square|triangle|diamond|star|pin|flag|cross)$/.test(ov.symType)) fo = 90;
   return { symType:st, fillColor:fc, fillOpacity:fo, strokeColor:sc, strokeWidth:sw };
 }
 
@@ -23078,7 +23087,7 @@ function genRenderLegend(skipEditor) {
     var curShapeForLegend = pt.shape || 'pin';
     var sampleMkForLegend = (typeof _markers !== 'undefined') ? _markers.find(function(mm){ return mm.type === t; }) : null;
     if (sampleMkForLegend && sampleMkForLegend.shape) curShapeForLegend = sampleMkForLegend.shape;
-    var symType = _markerShapeToLegendSym(curShapeForLegend);
+    var symType = ov.symType || _markerShapeToLegendSym(curShapeForLegend);   /* v6.8z39: override bentuk legenda titik */
     var fc = ov.fillColor || pt.color;
     var fo = ov.fillOpacity != null ? ov.fillOpacity : 90;
     var sc = ov.strokeColor || '#ffffff';
@@ -23299,7 +23308,7 @@ function _legendEditorRow(o) {
   var gk   = o.geomKind; // 'point' | 'line' | 'polygon'
 
   // Nilai aktif (override atau default dari layer)
-  var curFillColor  = ov.fillColor   || o.defFillColor  || '#888888';
+  var curFillColor  = ov.fillColor   || o.defFillColor  || o.defStrokeColor || '#888888';
   var curStrokeColor= ov.strokeColor || o.defStrokeColor|| '#888888';
   var curFillOpacity= ov.fillOpacity != null ? ov.fillOpacity : (o.defFillOpacity != null ? o.defFillOpacity : 22);
   var curStrokeWidth= ov.strokeWidth != null ? ov.strokeWidth : (o.defStrokeWidth != null ? o.defStrokeWidth : 1.5);
@@ -23318,44 +23327,56 @@ function _legendEditorRow(o) {
     var _curMarkerShapeForSym = (typeof _ptType === 'function' && _ptType(o.ptType) && _ptType(o.ptType).shape) || 'pin';
     var _sampleMkForSym = (typeof _markers !== 'undefined') ? _markers.find(function(mm){ return mm.type === o.ptType; }) : null;
     if (_sampleMkForSym && _sampleMkForSym.shape) _curMarkerShapeForSym = _sampleMkForSym.shape;
-    curSymType = _markerShapeToLegendSym(_curMarkerShapeForSym);
+    curSymType = ov.symType || _markerShapeToLegendSym(_curMarkerShapeForSym);
   }
 
   // Pilihan tipe simbol berdasarkan geomKind
+  var _shapeOpts = [
+    ['circle-fill','● Titik / Lingkaran'],
+    ['circle-outline','○ Lingkaran Outline'],
+    ['square','■ Kotak'],
+    ['triangle','▲ Segitiga'],
+    ['diamond','◆ Belah Ketupat'],
+    ['star','★ Bintang'],
+    ['cross','✚ Plus'],
+    ['flag','⚑ Bendera'],
+    ['pin','📍 Pin'],
+    ['none','∅ Tanpa simbol']
+  ];
+  var _lineOpts = [
+    ['solid',              'Solid ───'],
+    ['dashed',             'Putus-putus ╌╌╌'],
+    ['dotted',             'Titik-titik ····'],
+    ['arrow',              'Panah Ujung ──▶'],
+    ['arrow-dashed-end',   'Putus-putus + Panah ╌╌╌➜'],
+    ['arrow-repeat',       'Panah Berulang - - ➜ - -'],
+    ['arrow-repeat-dense', 'Panah Berulang Rapat ╌➜╌➜']
+  ];
+  var _boxOpts = [
+    ['box-fill','▬ Persegi Panjang Fill'],
+    ['box-outline','▭ Persegi Panjang Outline']
+  ];
   var symOptions = {
-    line: [
-      ['solid',              'Solid ───'],
-      ['dashed',             'Putus-putus ╌╌╌'],
-      ['dotted',             'Titik-titik ····'],
-      ['arrow',              'Panah Ujung ──▶'],
-      ['arrow-dashed-end',   'Putus-putus + Panah ╌╌╌➜'],
-      ['arrow-repeat',       'Panah Berulang - - ➜ - -'],
-      ['arrow-repeat-dense', 'Panah Berulang Rapat ╌➜╌➜'],
-      ['box-fill','■ Kotak Fill'],
-      ['box-outline','□ Kotak Outline']
-    ],
-    polygon: [
-      ['box-fill','■ Kotak Fill'],
-      ['box-outline','□ Kotak Outline (tanpa fill)'],
-      ['solid','─ Garis Solid'],
-      ['circle-fill','● Lingkaran Fill'],
-      ['circle-outline','○ Lingkaran Outline']
-    ]
+    line:    [['auto','Otomatis (default)']].concat(_lineOpts, _boxOpts, _shapeOpts),
+    polygon: [['auto','Otomatis (default)']].concat(_boxOpts, _shapeOpts, _lineOpts),
+    point:   [['auto','Otomatis (ikut bentuk titik di peta)']].concat(_shapeOpts)
   };
   var opts = (symOptions[gk] || symOptions.polygon);
+  var _selVal = ov.symType || 'auto';
   var selectHtml = '<select onchange="genSetLegendSym(\''+_e(id)+'\',\'symType\',this.value)" style="font-size:9px;padding:2px 3px;background:var(--inp);border:1px solid var(--brd);border-radius:3px;color:var(--txt);cursor:pointer;max-width:140px">'+
-    opts.map(function(op){ return '<option value="'+op[0]+'"'+(curSymType===op[0]?' selected':'')+'>'+op[1]+'</option>'; }).join('') +
+    opts.map(function(op){ return '<option value="'+op[0]+'"'+(_selVal===op[0]?' selected':'')+'>'+op[1]+'</option>'; }).join('') +
   '</select>';
   // Untuk titik, dropdown symType legenda dihilangkan (auto mengikuti bentuk titik di peta)
-  var symTypeFieldHtml = (gk === 'point') ? '' :
+  var symTypeFieldHtml =
     '<div style="display:flex;flex-direction:column;gap:2px">'+
-      '<span style="font-size:8px;color:var(--mute)">Tipe Simbol Legenda</span>'+
+      '<span style="font-size:8px;color:var(--mute)">'+(gk==='point' ? 'Bentuk di Legenda' : 'Tipe Simbol Legenda')+'</span>'+
       selectHtml+
     '</div>';
 
   // Label kontrol berdasarkan geomKind
-  var needFill   = (gk !== 'line');
-  var needFillOp = (gk !== 'line' && curSymType !== 'box-outline' && curSymType !== 'circle-outline' && curSymType !== 'line' && curSymType !== 'line-dash');
+  var _isLineSym = /^(solid|dashed|dotted|arrow|arrow-dashed-end|arrow-repeat|arrow-repeat-dense|line|line-dash)$/.test(curSymType);
+  var needFill   = (gk !== 'line' || !_isLineSym);
+  var needFillOp = (needFill && curSymType !== 'box-outline' && curSymType !== 'circle-outline' && curSymType !== 'line' && curSymType !== 'line-dash');
   var strokeLabel = (gk === 'line') ? 'Warna Garis' : (gk === 'point' ? 'Warna Batas (legenda)' : 'Warna Batas');
 
   // Baris kontrol simbologi — collapsed accordion per item
@@ -23418,7 +23439,7 @@ function _legendEditorRow(o) {
   if (ov.strokeColor) sym.strokeColor = ov.strokeColor;
   if (ov.strokeWidth != null) sym.strokeWidth = ov.strokeWidth;
   // Untuk titik: symType SELALU ikut bentuk marker di peta (curSymType), bukan override manual
-  if (gk === 'point') sym.symType = curSymType;
+  if (gk === 'point' || !ov.symType) sym.symType = (gk === 'point') ? curSymType : sym.symType;
   var svgSwatch = _legendSymSvg(sym.symType, sym.fillColor, sym.fillOpacity, sym.strokeColor, sym.strokeWidth);
 
   return '<div style="opacity:'+(o.hidden?'0.45':'1')+';margin-bottom:6px;padding:6px 7px;background:var(--card);border:1px solid var(--brd2);border-radius:6px">'+
@@ -24419,6 +24440,7 @@ function _genRasterizeMapCanvas(map, drawVectorsFn) {
   (_tifLayers || []).forEach(function(l) {
     if (!_isMainGenMap) return;
     if (!l.contourOn || !l.contourLayerGroup || !_map || !l.layer || !_map.hasLayer(l.layer)) return;
+    if (!l.contourBelowShp) return;   /* v6.8z37: kontur "di atas" digambar belakangan (_sgGenContourTop), sama dgn Peta 1 */
     var color = l.contourColor || '#e0a020';
     l.contourLayerGroup.eachLayer(function(pl) {
       try {
@@ -25015,6 +25037,28 @@ function _genMainMapVectorDraw(ctx, map) {
 
   // DXF solid (mode Solid — Realistic) — menutupi garis DXF, di bawah titik pemantauan
   try { if (window.__sgDxfSolidDraw) window.__sgDxfSolidDraw(ctx, map, 'top'); } catch (eS2) {}
+
+  // Kontur TIF yang TIDAK "di bawah SHP/DXF" → di atas semua layer vektor & solid (z 480 di Peta 1)
+  (_tifLayers || []).forEach(function(l) {
+    if (l.contourBelowShp) return;
+    if (!l.contourOn || !l.contourLayerGroup || !_map || !l.layer || !_map.hasLayer(l.layer)) return;
+    var color = l.contourColor || '#e0a020';
+    l.contourLayerGroup.eachLayer(function(pl) {
+      try {
+        var lls = pl.getLatLngs ? pl.getLatLngs() : null;
+        if (!lls || !lls.length) return;
+        var pts = (lls[0] && lls[0].lat !== undefined) ? lls : lls[0];
+        if (!pts || pts.length < 2) return;
+        var isMajor = !!pl.options._isMajor;
+        var w = isMajor ? (l.contourWeightMajor!=null?l.contourWeightMajor:2.0):(l.contourWeightMinor!=null?l.contourWeightMinor:0.8);
+        var op = (l.contourOpacity!=null?l.contourOpacity/100:0.70) * (isMajor?1.25:1);
+        ctx.save(); ctx.globalAlpha=Math.min(1,op); ctx.strokeStyle=color; ctx.lineWidth=w;
+        ctx.lineJoin='round'; ctx.lineCap='round'; ctx.beginPath();
+        pts.forEach(function(pt,i){ var c=(typeof ll2c==='function')?ll2c(pt.lat,pt.lng):map.latLngToContainerPoint(L.latLng(pt.lat,pt.lng)); if(i===0)ctx.moveTo(c.x,c.y);else ctx.lineTo(c.x,c.y); });
+        ctx.stroke(); ctx.restore();
+      } catch(e) {}
+    });
+  });
 
   // ── Titik pemantauan — selalu di atas semua layer ──
   _markers.forEach(function(m) {
@@ -36533,7 +36577,7 @@ onmessage = function (e) {
 (function(){
   'use strict';
   var LS_KEY='sg_autosave_on', DB_NAME='sandgis-autosave', STORE='kv', REC_KEY='current';
-  var IDLE_MS=4000, MIN_GAP_MS=12000;
+  var IDLE_MS=6000, MIN_GAP_MS=30000;
   var enabled=true, dirty=false, saving=false, held=false, failed=false;
   var sessionWrote=false, lastSavedAt=null, lastJson=null, lastRun=0, costMs=0, timer=null, startupRec=null;
   try{ enabled = localStorage.getItem(LS_KEY)!=='0'; }catch(e){}
@@ -36745,6 +36789,14 @@ var T3D_BASE = {
   osm:  { t:[window.__OSM_WEB?'https://tile.openstreetmap.org/{z}/{x}/{y}.png':'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'], a:window.__OSM_WEB?'© OpenStreetMap':'Esri' },
   topo: { t:['https://tile.opentopomap.org/{z}/{x}/{y}.png'], a:'© OpenTopoMap' }
 };
+/* v6.8z36: pilih Canvas bila satu layer > 1500 fitur ATAU total fitur layer SVG > 5000 (SVG = 1 elemen DOM per fitur → zoom/geser sangat lag) */
+function _sgNeedCanvas(n){
+  try{
+    if(n > 1500) return true;
+    var t = n; (typeof _shpLayers !== 'undefined' ? _shpLayers : []).forEach(function(l){ if(l && !l._forceRenderer && l.sourceType !== 'raster') t += (l.count || (l.features && l.features.length) || 0); });
+    return t > 5000;
+  }catch(e){ return n > 5000; }
+}
 function _t3dStatus(t){ var e=document.getElementById('t3d-status'); if(e) e.textContent=t||''; }
 function _t3dLoad() {
   if (window.maplibregl) return Promise.resolve();
@@ -43012,7 +43064,7 @@ var SGI_MAP = {
   }
 
   /* ── Cadangan berkala: 5 snapshot terakhir di IndexedDB (selain autosave 1-slot) ── */
-  var BK_DB = 'sandgis-backup', BK_ST = 'snap', BK_MAX = 5, BK_EVERY = 10*60*1000, lastBkJson = null;
+  var BK_DB = 'sandgis-backup', BK_ST = 'snap', BK_MAX = 5, BK_EVERY = 15*60*1000, lastBkJson = null;
   function bkOpen(){
     return new Promise(function(res, rej){
       if (!window.indexedDB) return rej(new Error('IndexedDB tidak tersedia'));
@@ -46031,11 +46083,12 @@ var SGI_MAP = {
     if (g && P) {
       R.clock += dt * (0.65 + 0.7 * i01()); R.tt += dt; step(dt);
       if ((++R.frame % 30) === 0) { var sg = sigNow(); if (R.sig !== sg) { R.sig = sg; sched(300); } }
-      if (now - R.tU > (MOBILE ? 140 : 80)) { R.tU = now; pushTrails(); }
+      if (now - R.tU > (MOBILE ? 220 : 140)) { R.tU = now; pushTrails(); }
       if (now - R.tF > 250) { R.tF = now; pushPondFilter(false); }
       drawFall();
     }
-    try { R.map.triggerRepaint(); } catch (e) {}   /* animasi berkelanjutan selama hujan aktif */
+    /* v6.8z35: batasi ±30 fps (sebelumnya render ulang seluruh peta+solid+medan tiap frame → sangat lag) */
+    if (!R._rq) { R._rq = setTimeout(function() { R._rq = 0; try { if (R.on && R.map) R.map.triggerRepaint(); } catch (e) {} }, 30); }
   }
 
   /* ───────────── grid ulang saat kamera berhenti / relief berganti ───────────── */
@@ -46574,7 +46627,7 @@ var SGI_MAP = {
 
   /* ── pelukis segitiga bersama (peta utama, peta Layout, ekspor Layout) ── */
   function paintTris(ctx, d, w, h, ox, oy, sc){
-    var P = d.P, C = d.C, n = d.n, last = -1, stroke = n < 150000;
+    var P = d.P, C = d.C, n = d.n, last = -1, stroke = n < 40000;
     ctx.lineJoin = 'round'; ctx.lineWidth = 0.8;
     for(var i = 0; i < n; i++){
       var k = i * 6, x0 = P[k] * sc - ox, y0 = P[k+1] * sc - oy, x1 = P[k+2] * sc - ox, y1 = P[k+3] * sc - oy, x2 = P[k+4] * sc - ox, y2 = P[k+5] * sc - oy;
@@ -46602,7 +46655,7 @@ var SGI_MAP = {
     onRemove: function(){ if(this._raf){ cancelAnimationFrame(this._raf); this._raf = 0; } L.DomUtil.remove(this._canvas); this._canvas = null; },
     getEvents: function(){
       var e = { moveend: this._draw, zoomend: this._draw, resize: this._draw, zoomanim: this._zoomAnim };
-      if(this._d && this._d.n <= 60000) e.move = this._rq;   /* mesh kecil: ikut geser mulus; mesh besar: gambar saat geser selesai */
+      if(this._d && this._d.n <= 12000) e.move = this._rq;   /* mesh kecil: ikut geser mulus; mesh besar: gambar saat geser selesai */
       return e;
     },
     _rq: function(){ var s = this; if(s._raf) return; s._raf = requestAnimationFrame(function(){ s._raf = 0; s._draw(); }); },
