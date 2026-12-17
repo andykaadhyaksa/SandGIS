@@ -22430,10 +22430,11 @@ function genInit() {
           fitTargets.push([l.fitBounds.getNorth(), l.fitBounds.getEast()]);
         }
       } catch (e) { console.warn('[Layout] DXF besar gagal dibuat:', e); }
+      try { if (typeof dxfTxtGenSyncOne === 'function') dxfTxtGenSyncOne(l); } catch (eT0) {}   /* nama DXF ikut tampil di Layout */
       return;
     }
     var feats = l.features || [];
-    if (!feats.length) return;
+    if (!feats.length) { try { if (typeof dxfTxtGenSyncOne === 'function') dxfTxtGenSyncOne(l); } catch (eT1) {} return; }
     try {
     var shpVisibleInMain = _genShpMainVisible(l);
     var rInfo = _genRenderers[l.id] || {};
@@ -44351,6 +44352,8 @@ var SGI_MAP = {
 #sg-dxa tr.off td{opacity:.45}
 #sg-dxa .dxa-gn{cursor:pointer;text-decoration:underline dotted}
 #sg-dxa .dxa-note{color:var(--mute,#8b949e);font-size:10.5px;line-height:1.5}
+#sg-dxa .dxa-fp{margin-top:8px;padding-top:8px;border-top:1px dashed var(--brd2,#30363d)}
+#sg-dxa .dxa-fp-hi{font-size:13px;color:#22c55e}
 .sg-dxa-picking,.sg-dxa-picking .leaflet-interactive{cursor:crosshair!important}
 @media(max-width:700px){#sg-dxa{top:auto;height:62vh;bottom:0;right:0;left:0;width:auto;border-radius:10px 10px 0 0}}
 </style>
@@ -44494,6 +44497,86 @@ var SGI_MAP = {
     return out;
   }
 
+  /* ══════════ 2b. LUAS TAPAK (union terluar, tanpa tumpang-tindih) ══════════
+     Penjumlahan biasa (ag/ap/a3) menjumlah tiap poligon apa adanya, jadi
+     dobel-hitung kalau ada overlap (mis. ribuan segitiga 3DFACE permukaan,
+     outline ganda, poligon yang tumpang tindih). "Tapak" di sini berarti
+     luas gabungan (union) seluruh poligon terpilih — tiap m² di bidang hanya
+     dihitung sekali, persis seperti BOUNDARY/REGION lalu AREA gabungan di
+     AutoCAD. Dihitung dengan rasterisasi scanline genap-ganjil (deterministik,
+     tahan terhadap geometri CAD yang kotor/self-intersect/retak kecil),
+     pada bidang UTM bila ada (areaPlan), atau bidang lokal meter dari proyeksi
+     equirectangular sederhana bila tidak (areaGeo sudah elipsoid, jadi untuk
+     union dipakai bidang lokal meter supaya scanline konsisten). */
+  function footprintArea(polys, crs) {
+    var sel = polys.filter(function (p) { return !p.off; });
+    if (!sel.length) return { area: 0, n: 0, res: 0 };
+    var utm = crs && crs.mode === 'utm';
+    // proyeksikan tiap ring ke bidang meter (UTM kalau ada, kalau tidak equirectangular lokal)
+    var lon0 = sel[0].ring[0][0], lat0 = sel[0].ring[0][1];
+    var cosP = Math.cos(lat0 * D2R);
+    function proj(pt) {
+      if (utm) return utmFwd(pt[0], pt[1], crs.zone, crs.south);
+      return [(pt[0] - lon0) * D2R * WA * cosP, (pt[1] - lat0) * D2R * WA];
+    }
+    // kumpulkan edge non-horizontal, ditandai indeks FITUR (bukan ring) — supaya outer+hole
+    // milik 1 fitur yang sama dipasangkan genap-ganjil sendiri (hole tetap jadi lubang),
+    // sedangkan antar fitur yang berbeda digabung lewat union interval per baris (overlap hilang,
+    // dan hole yang kebetulan tertutup fitur lain ikut terisi — sama seperti union sungguhan).
+    var edges = [], mnx = 1e18, mny = 1e18, mxx = -1e18, mxy = -1e18, nFeatUsed = 0;
+    sel.forEach(function (p, fidx) {
+      var allRings = [p.ring].concat(p.holes || []), used = false;
+      allRings.forEach(function (r) {
+        var n = ringLen(r); if (n < 3) return;
+        var out = [];
+        for (var i = 0; i < n; i++) {
+          var q = proj(r[i]); out.push(q);
+          if (q[0] < mnx) mnx = q[0]; if (q[0] > mxx) mxx = q[0];
+          if (q[1] < mny) mny = q[1]; if (q[1] > mxy) mxy = q[1];
+        }
+        for (var k = 0; k < n; k++) {
+          var a = out[k], b = out[(k + 1) % n];
+          if (a[1] === b[1]) continue;
+          edges.push(a[1] < b[1] ? [a[0], a[1], b[0], b[1], fidx] : [b[0], b[1], a[0], a[1], fidx]);
+          used = true;
+        }
+      });
+      if (used) nFeatUsed++;
+    });
+    if (!edges.length || mxx <= mnx || mxy <= mny) return { area: 0, n: sel.length, res: 0 };
+    var W = mxx - mnx, H = mxy - mny;
+    // resolusi grid adaptif: target ~1600 baris, minimum 0.05 m, supaya akurat tapi tetap cepat untuk file besar
+    var target = 1600, cell = Math.max(0.05, H / target);
+    var rows = Math.max(1, Math.min(6000, Math.ceil(H / cell)));
+    cell = H / rows;                      // kunci tinggi grid persis H supaya baris terakhir tidak terpotong
+    var area = 0;
+    for (var ry = 0; ry < rows; ry++) {
+      var y = mny + (ry + 0.5) * cell, byFeat = {};
+      for (var e = 0; e < edges.length; e++) {
+        var ed = edges[e];
+        if (y < ed[1] || y >= ed[3]) continue;
+        var x = ed[0] + (y - ed[1]) * (ed[2] - ed[0]) / (ed[3] - ed[1]);
+        var fk = ed[4]; (byFeat[fk] || (byFeat[fk] = [])).push(x);
+      }
+      var intervals = [];
+      for (var fk2 in byFeat) {
+        var xs = byFeat[fk2]; xs.sort(function (a, b) { return a - b; });
+        for (var k2 = 0; k2 + 1 < xs.length; k2 += 2) intervals.push([xs[k2], xs[k2 + 1]]);
+      }
+      if (!intervals.length) continue;
+      intervals.sort(function (a, b) { return a[0] - b[0]; });
+      var rowLen = 0, curS = intervals[0][0], curE = intervals[0][1];
+      for (var ii = 1; ii < intervals.length; ii++) {
+        var iv = intervals[ii];
+        if (iv[0] <= curE) { if (iv[1] > curE) curE = iv[1]; }
+        else { rowLen += curE - curS; curS = iv[0]; curE = iv[1]; }
+      }
+      rowLen += curE - curS;
+      area += rowLen * cell;
+    }
+    return { area: area, n: nFeatUsed, res: cell };
+  }
+
   /* ══════════ 3. Pengambilan fitur dari layer DXF ══════════ */
   function tick() { return new Promise(function (r) { setTimeout(r, 25); }); }
   function crsOf(l) {
@@ -44564,7 +44647,7 @@ var SGI_MAP = {
     return p;
   }
 
-  window.sgDxfArea = { load: load, areaGeo: areaGeo, areaPlan: areaPlan, perimGeo: perimGeo, utmFwd: utmFwd, area3d: area3d, extract: extract, groupsOf: groupsOf, crsOf: crsOf };
+  window.sgDxfArea = { load: load, areaGeo: areaGeo, areaPlan: areaPlan, perimGeo: perimGeo, utmFwd: utmFwd, area3d: area3d, extract: extract, groupsOf: groupsOf, crsOf: crsOf, footprintArea: footprintArea };
 
   /* ══════════ 4. PANEL "LUAS DXF" ══════════ */
   var panel = null, cur = null, res = null, selN = null, grpFilter = null, textFilter = '', hl = null, picking = false, pdown = null, statusEl = null;
@@ -44615,7 +44698,7 @@ var SGI_MAP = {
   function run(fresh) {
     if (!cur) return;
     var layer = cur;
-    res = null; selN = null; grpFilter = null; textFilter = ''; clearHl();
+    res = null; selN = null; grpFilter = null; textFilter = ''; fpCache = null; clearHl();
     $('#dxa-main').innerHTML = '<div class="dxa-empty">Membaca poligon dari DXF…</div>';
     var btn = $('#dxa-reload'); btn.disabled = true;
     load(layer, { fresh: fresh || !layer.isBig ? true : false, onStatus: function (m) { setStatus(m); } }).then(function (r) {
@@ -44654,23 +44737,61 @@ var SGI_MAP = {
   function noteText() {
     var s = ['Luas elipsoid memakai WGS84 (eksak, bukan pendekatan datar).'];
     if (res.hasPlan) s.push('Luas bidang UTM dihitung dari koordinat gambar sehingga sepadan dengan perintah AREA di AutoCAD (selisih dengan luas elipsoid biasanya &lt; 0,1%).');
-    s.push('Penjumlahan tidak menghapus tumpang-tindih antar poligon, dan lubang (HATCH) dikurangkan dari poligon induknya.');
+    s.push('Jumlah di atas (Luas elipsoid / bidang UTM / permukaan 3D) menjumlah SETIAP poligon apa adanya — bisa dobel-hitung bila poligon tumpang tindih (mis. mesh 3DFACE yang saling bertumpuk). Gunakan <b>Luas Tapak (union)</b> di bawah ringkasan untuk luas boundary/footprint terluar yang sudah menghapus tumpang-tindih — itu yang sepadan dengan luas tapak hasil ukur manual.');
+    s.push('Lubang (HATCH) dikurangkan dari poligon induknya.');
     s.push('Lingkaran dan elips dihitung eksak (πr², πab) walau digambar sebagai poligon bersisi banyak.');
     if (!res.big) s.push('HATCH hanya terbaca bila DXF dimuat dengan “Mode detail penuh (tile)”.');
     if (res.skipped) s.push(res.skipped + ' poligon berluas nol dilewati.');
     return s.join(' ');
   }
 
+  var fpCache = null;   // { key, area, n, res } — cache hasil tapak untuk seleksi saat ini
+  function selKey(sel) { return sel.length + ':' + sel.reduce(function (s, p) { return s + p.n; }, 0); }
   function renderSummary() {
     var sel = selected(), ag = 0, ap = 0, a3 = 0, pr = 0, has3 = false;
     sel.forEach(function (p) { ag += p.areaGeo; if (p.areaPlan !== null) ap += p.areaPlan; if (p.area3d !== null) { a3 += p.area3d; has3 = true; } pr += p.perim; });
+    var manyPolys = sel.length > 1;
     var h = '<div class="dxa-sum"><div class="dxa-big">' + fmt(ag / 1e4, 4) + ' <small>ha</small></div>' +
       '<div class="dxa-kv"><span>' + fmt(ag, 2) + ' m²</span><span>' + fmt(ag / 1e6, 6) + ' km²</span></div>' +
-      '<div class="dxa-meta">Terpilih ' + sel.length.toLocaleString('id-ID') + ' dari ' + res.polys.length.toLocaleString('id-ID') + ' poligon · luas elipsoid WGS84</div>';
+      '<div class="dxa-meta">Terpilih ' + sel.length.toLocaleString('id-ID') + ' dari ' + res.polys.length.toLocaleString('id-ID') + ' poligon · luas elipsoid WGS84' + (manyPolys ? ' · <b style="color:#ef4444">jumlah ini bisa dobel-hitung bila poligon tumpang tindih — lihat Luas Tapak di bawah</b>' : '') + '</div>';
     if (res.hasPlan) h += '<div class="dxa-line"><b>Luas bidang UTM (≈ AutoCAD):</b> ' + fmt(ap / 1e4, 4) + ' ha · ' + fmt(ap, 2) + ' m²</div>';
     if (has3) h += '<div class="dxa-line"><b>Luas permukaan 3D (wajah 3D):</b> ' + fmt(a3 / 1e4, 4) + ' ha · ' + fmt(a3, 2) + ' m²</div>';
-    h += '<div class="dxa-line"><b>Keliling total:</b> ' + fmt(pr, 2) + ' m</div></div>';
+    h += '<div class="dxa-line"><b>Keliling total:</b> ' + fmt(pr, 2) + ' m</div>';
+    h += '<div class="dxa-fp" id="dxa-fp"></div></div>';
     $('#dxa-sum').innerHTML = h;
+    renderFootprint(sel);
+  }
+  function renderFootprint(sel) {
+    var box = document.getElementById('dxa-fp'); if (!box) return;
+    if (!sel.length) { box.innerHTML = ''; return; }
+    var key = selKey(sel);
+    if (fpCache && fpCache.key === key) { paintFootprint(fpCache); return; }
+    if (sel.length === 1) {
+      // satu poligon: tidak ada overlap yang mungkin, tapak = luas poligon itu sendiri
+      var only = { key: key, area: sel[0].areaPlan !== null ? sel[0].areaPlan : sel[0].areaGeo, n: 1, res: 0, exact: true };
+      fpCache = only; paintFootprint(only); return;
+    }
+    box.innerHTML = '<button class="dxa-btn" id="dxa-fp-go">⬛ Hitung Luas Tapak (union, hapus tumpang-tindih)</button>' +
+      '<div class="dxa-mute" style="margin-top:4px">Untuk mendapatkan luas tapak/boundary terluar yang sepadan dengan AREA gabungan di AutoCAD — menghapus dobel-hitung dari poligon yang saling tumpang tindih (mis. mesh 3DFACE).</div>';
+    var btn = document.getElementById('dxa-fp-go');
+    if (btn) btn.onclick = function () {
+      btn.disabled = true; btn.textContent = '⏳ Menghitung union…';
+      setTimeout(function () {
+        try {
+          var r = window.sgDxfArea.footprintArea(sel, res.crs);
+          var out = { key: key, area: r.area, n: r.n, res: r.res, exact: false };
+          fpCache = out; paintFootprint(out);
+        } catch (e) { box.innerHTML = '<div class="dxa-mute" style="color:#ef4444">Gagal menghitung tapak: ' + esc(e.message) + '</div>'; }
+      }, 30);
+    };
+  }
+  function paintFootprint(r) {
+    var box = document.getElementById('dxa-fp'); if (!box) return;
+    var note = r.exact ? '' : ('<div class="dxa-mute">Union ' + r.n.toLocaleString('id-ID') + ' poligon · grid ' + fmt(r.res, 2) + ' m — akurasi meningkat bila bidang UTM tersedia</div>' +
+      '<button class="dxa-btn" id="dxa-fp-again" style="margin-top:4px">⟳ Hitung ulang (grid lebih halus)</button>');
+    box.innerHTML = '<div class="dxa-line dxa-fp-hi"><b>📐 Luas Tapak (union, tanpa tumpang-tindih):</b> ' + fmt(r.area / 1e4, 4) + ' ha · ' + fmt(r.area, 2) + ' m²</div>' + note;
+    var again = document.getElementById('dxa-fp-again');
+    if (again) again.onclick = function () { fpCache = null; renderFootprint(selected()); };
   }
   function groupState(g) { var off = g.list.filter(function (p) { return p.off; }).length; return off === 0 ? 1 : off === g.n ? 0 : 2; }
   function renderGroups() {
@@ -44710,10 +44831,10 @@ var SGI_MAP = {
     var t = e.target;
     if (t.classList.contains('dxa-gc')) {
       var g = res.groups[+t.dataset.gi]; g.list.forEach(function (p) { p.off = !t.checked; });
-      renderSummary(); renderGroups(); renderPolys();
+      fpCache = null; renderSummary(); renderGroups(); renderPolys();
     } else if (t.classList.contains('dxa-pcx')) {
       var p = res.polys.find(function (x) { return x.n === +t.dataset.n; }); if (p) p.off = !t.checked;
-      renderSummary(); renderGroups(); renderPolys();
+      fpCache = null; renderSummary(); renderGroups(); renderPolys();
     }
   }
   function onPanelClick(e) {
@@ -46371,6 +46492,18 @@ var SGI_MAP = {
   window.dxfTxtBuild = build;
   window.dxfTxtAdd = addText;
   window.dxfTxtGenSyncOne = genSyncOne;
+  /* Jaring pengaman: peta Layout dibuat ulang (genInit) atau layer berubah → pasang nama DXF yang belum terpasang */
+  setInterval(function(){
+    try{
+      if(typeof _genMap === 'undefined' || !_genMap) return;
+      layers().forEach(function(l){
+        if(!l.dxfTexts || !l.dxfTexts.length) return;
+        var g = window._genDxfTxt[l.id], vis = (typeof _genShpMainVisible === 'function') ? _genShpMainVisible(l) : true;
+        if(vis && (!g || g._map !== _genMap || !_genMap.hasLayer(g))) genSyncOne(l);
+        else if(!vis && g && _genMap.hasLayer(g)) genSyncOne(l);
+      });
+    }catch(e){}
+  }, 1200);
   window.dxfTxtDrawCanvas = drawCanvas;
 })();
 </script>
