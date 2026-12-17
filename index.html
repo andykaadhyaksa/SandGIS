@@ -3264,6 +3264,7 @@ setTimeout(hide,8000);})();
               </select>
               <div id="dxf-s2d-oprow" style="display:none;align-items:center;gap:6px;margin-top:6px"><span style="font-family:var(--ui);font-size:9.5px;color:var(--mute);width:70px;flex-shrink:0">Transparansi</span><input id="dxf-s2d-op" type="range" min="10" max="100" value="100" oninput="dxfSolid2dOpacity(this.value)" style="flex:1"><span id="dxf-s2d-opv" style="font-family:var(--ui);font-size:9.5px;color:var(--txt2);width:30px;text-align:right">100%</span></div>
               <div id="dxf-s2d-status" style="font-family:var(--ui);font-size:9.5px;color:var(--mute);margin-top:5px;line-height:1.4"></div>
+              <div id="dxf-s2d-colors" style="display:none;margin-top:8px"></div>
             </div>
             <div id="dxf-layers-items"></div>
             <button onclick="dxfClearAll()" style="width:100%;margin-top:8px;font-family:var(--ui);font-size:11px;padding:6px;border-radius:var(--rs);background:transparent;border:1px solid rgba(255,68,68,0.3);color:var(--red);cursor:pointer">🗑 Hapus Semua Layer DXF</button>
@@ -20095,7 +20096,7 @@ function _shpStripForSave(l) {
   return {
     id: l.id, name: l.name, color: l.color, count: l.count,
     features: l.features || [],
-    geomType: l.geomType, sourceType: l.sourceType, hasElevation: l.hasElevation, dxfCrs: l.dxfCrs, isPond: l.isPond, cadColors: l.cadColors, subVis: l.subVis, cadLayers: l.cadLayers,
+    geomType: l.geomType, sourceType: l.sourceType, hasElevation: l.hasElevation, dxfCrs: l.dxfCrs, isPond: l.isPond, solidColor: l.solidColor, cadColors: l.cadColors, subVis: l.subVis, cadLayers: l.cadLayers,
     // ── Gaya outline / garis ──
     lineStyle: l.lineStyle, weight: l.weight, opacity: l.opacity,
     // ── Gaya fill / isian area ──
@@ -20862,7 +20863,7 @@ async function _sgRestoreBig(rec, pool) {
   if (!ok || !nl) return { ok: false, why: 'DXF besar gagal dimuat' };
   nl._srcAsset = a.id;
   // gaya & pengaturan tersimpan
-  ['name', 'color', 'weight', 'opacity', 'lineStyle', 'fillStyle', 'fillOpacity', 'fillBaseColor', 'cadColors', 'legendName', 'legendHidden', 'labelVisible', 'labelFontSize', 'labelColor', 'labelField'].forEach(function (k) {
+  ['name', 'color', 'weight', 'opacity', 'lineStyle', 'fillStyle', 'fillOpacity', 'fillBaseColor', 'solidColor', 'cadColors', 'legendName', 'legendHidden', 'labelVisible', 'labelFontSize', 'labelColor', 'labelField'].forEach(function (k) {
     if (rec[k] !== undefined && rec[k] !== null) nl[k] = rec[k];
   });
   try {
@@ -37486,15 +37487,16 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
   var MC=maplibregl.MercatorCoordinate, pts=[], lineOf=[], org=null, unit=1, lid=0, LIMP=150000;
   var layers=(typeof _shpLayers!=='undefined'?_shpLayers:[]).filter(function(l){ return _t3dLayerVisible(l) && !l.isBig && !(typeof _pondIsLayer==='function' && _pondIsLayer(l)); });
   if (opt && opt.only) layers=opt.only.slice();
-  var segLens=[], loops=[], segs=[];
+  var segLens=[], loops=[], segs=[], lidRgb={}, curRgb=null;   /* v6.8z40: warna TIN per layer asal garis */
   layers.forEach(function(l){
-    var rgb=_t3dHex2Rgb(l.color||l.fillBaseColor); l.__tinRgb=rgb;
+    var rgb=_t3dHex2Rgb(l.solidColor||l.color||l.fillBaseColor); l.__tinRgb=rgb; curRgb=rgb;
     (l.features||[]).forEach(function(f){
       var geo=f&&f.geometry; if(!geo) return; var p=f.properties||{};
       var lines=geo.type==='LineString'?[geo.coordinates]:geo.type==='MultiLineString'?geo.coordinates:geo.type==='Polygon'?geo.coordinates:[];
       lines.forEach(function(cs){ addLine(cs,p); });
     });
   });
+  curRgb=extraRgb||null;
   (extraLines||[]).forEach(function(cs){ addLine(cs,{}); });
   function addLine(cs,p){
         /* v6.8z15: saat ekspor DXF (_zeroOk) elevasi 0 yang tertulis eksplisit dianggap Z asli (mis. cincin atas bench di +0,00 m); tampilan biasa tetap menganggap 0 = tanpa Z */
@@ -37502,7 +37504,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
         function hz(z){ return ZO ? (z!=null && isFinite(z)) : !!z; }
         function zOf(c,i){ if (c[2]!=null && isFinite(c[2]) && (c[2]!==0 || ZO)) return c[2]; if (Array.isArray(p.zList) && (p.zList[i] || (ZO && p.zList[i]===0))) return p.zList[i]; if (typeof p.elevation==='number') return p.elevation; if (ZO && (p.type==='LWPOLYLINE'||p.type==='POLYLINE'||p.type==='LINE')) return 0; return ZO?null:0; }   /* parser DXF membuang Z=0 → di ekspor dianggap elevasi 0 */
         var any=false; for (var i=0;i<cs.length;i++) if (hz(zOf(cs[i],i))) { any=true; break; } if (!any) return;
-        lid++; var prevO=null;
+        lid++; lidRgb[lid]=curRgb; var prevO=null;
         for (var i=0;i<cs.length;i++) {
           var z=zOf(cs[i],i); if (!hz(z)) continue;
           if (!org) { org=MC.fromLngLat({lng:cs[i][0],lat:cs[i][1]},0); unit=org.meterInMercatorCoordinateUnits(); }
@@ -37711,7 +37713,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
     keep.forEach(function(k){ k.v.forEach(function(x){ if (par[x]===undefined) par[x]=x; }); });
     keep.forEach(function(k){ var r0=f(k.v[0]); for (var q=1;q<3;q++){ var r1=f(k.v[q]); if (r1!==r0) par[r1]=r0; } });
     var ca={}, mx=0; keep.forEach(function(k){ var r=f(k.v[0]); ca[r]=(ca[r]||0)+k.ar; if (ca[r]>mx) mx=ca[r]; });
-    keep.forEach(function(k){ if (ca[f(k.v[0])]<0.04*mx) return; if (items.length>=_T3D_SOLID_LIM) return; items.push({r:k.r,c:rgb}); kept++; if (k.cap) capN++; }); })();
+    keep.forEach(function(k){ if (ca[f(k.v[0])]<0.04*mx) return; if (items.length>=_T3D_SOLID_LIM) return; items.push({r:k.r,c:(lidRgb[lineOf[k.v[0]]]||rgb)}); kept++; if (k.cap) capN++; }); })();
   regions.forEach(function(R){ var idx=R.idx, verts=R.verts;
     for (var t=0;t<idx.length;t+=3) { if (items.length>=_T3D_SOLID_LIM) break;
       var a=verts[idx[t]], b=verts[idx[t+1]], c=verts[idx[t+2]];
@@ -37725,7 +37727,7 @@ async function _t3dBuildSolid(progress, opts) {
   for (var bi=0; bi<_ls.length; bi++) {
     var bl=_ls[bi]; if (!_t3dLayerVisible(bl) || !bl.isBig || !bl._srcFile) continue;
     var _n0=items.length;
-    var t=await _t3dScanMeshBig(bl, items, _t3dHex2Rgb(bl.color||bl.fillBaseColor), progress);
+    var t=await _t3dScanMeshBig(bl, items, _t3dHex2Rgb(bl.solidColor||bl.color||bl.fillBaseColor), progress);
     if (items.length===_n0) _noFaceBig.push(bl);   /* v6.8z18: layer besar tanpa permukaan → nanti dibuat TIN dari garisnya walau layer lain punya 3DFACE */
     Object.keys(t).forEach(function(k){ typeInfo[k]=(typeInfo[k]||0)+t[k]; });
   }
@@ -37733,7 +37735,7 @@ async function _t3dBuildSolid(progress, opts) {
   _ls.forEach(function(l){
     if (!_t3dLayerVisible(l) || l.isBig) return;
     l.__has3df=false;
-    var rgb=_t3dHex2Rgb(l.color||l.fillBaseColor);
+    var rgb=_t3dHex2Rgb(l.solidColor||l.color||l.fillBaseColor);   /* v6.8z40: warna solid per layer DXF */
     (l.features||[]).forEach(function(f){
       if (items.length>=LIM || !f || !f.geometry || f.geometry.type!=='Polygon') return;
       var p=f.properties||{}; if (p.type!=='3DFACE') return; l.__has3df=true;
@@ -37748,7 +37750,7 @@ async function _t3dBuildSolid(progress, opts) {
   if (typeof _pondPrepFill==='function') { for (var _pi=0; _pi<_ls.length; _pi++) { var _pl=_ls[_pi]; if (_t3dLayerVisible(_pl) && !_pl.isBig && _isPondLayer(_pl)) { if (_gradedTerrain || (opts && opts.itemsOnly)) _pl._pondFill=[]; else await _pondPrepFill(_pl); } } }
   if (typeof _pondFacesOfLayer==='function') _ls.forEach(function(l){
     if (!_t3dLayerVisible(l) || l.isBig || items.length>=LIM) return;
-    var rgbp=_t3dHex2Rgb(l.color||l.fillBaseColor);
+    var rgbp=_t3dHex2Rgb(l.solidColor||l.color||l.fillBaseColor);
     _pondFacesOfLayer(l).forEach(function(r){ if (items.length<LIM) { items.push({r:r,c:rgbp}); _pondN++; } });
     _fillN+=(l._pondFill||[]).length; if (typeof _pondLinesOfLayer==='function') (function(){ var all=_pondLinesOfLayer(l), mid=all.filter(function(r){ return r.role==='contour'; }), st=Math.max(1,Math.ceil(mid.length/8)), mi=0;
       all.forEach(function(r){ if (r.role==='contour') { if ((mi++)%st) return; } _clines.push(r.pts); }); })();
@@ -37758,7 +37760,7 @@ async function _t3dBuildSolid(progress, opts) {
     var xl=[], xrgb=null;
     for (var bi2=0; bi2<_ls.length; bi2++) {
       var bl2=_ls[bi2]; if (!_t3dLayerVisible(bl2) || !bl2.isBig || !bl2._srcFile || (_meshN && _noFaceBig.indexOf(bl2)<0)) continue;
-      xrgb=xrgb||_t3dHex2Rgb(bl2.color||bl2.fillBaseColor);
+      xrgb=xrgb||_t3dHex2Rgb(bl2.solidColor||bl2.color||bl2.fillBaseColor);
       try { await _t3dScanMeshBig(bl2, [], xrgb, progress, xl); } catch(e2) { console.warn('[3D solid] baca garis', e2); }
     }
     var _pk=items.splice(_meshN,items.length-_meshN);   /* v6.8z17: segitiga TIN harus berada SEBELUM item kolam; sebelumnya TIN dianggap 'kolam' (tinggi mutlak, tidak menempel) → solid melayang */
@@ -46583,7 +46585,7 @@ var SGI_MAP = {
   function vis(l){ try{ return !!(l.layer && _map && _map.hasLayer(l.layer)); }catch(e){ return false; } }
   function sig(){
     return layers().filter(vis).map(function(l){
-      return [l.id, l.color, l.fillBaseColor, l.count, (l.features ? l.features.length : 0), (l.subVis || []).join('')].join(':');
+      return [l.id, l.color, l.solidColor || '', l.fillBaseColor, l.count, (l.features ? l.features.length : 0), (l.subVis || []).join('')].join(':');
     }).join('|');
   }
   function setMsg(st, m){
@@ -46762,7 +46764,7 @@ var SGI_MAP = {
     if(st.again){ st.again = false; refresh(false); }
   }
   setInterval(function(){
-    try{ var st = S(); if(st.mode !== 'off' || (st.layer && typeof _map !== 'undefined' && _map && _map.hasLayer(st.layer))) refresh(false); placeGen(st); }catch(e){}
+    try{ var st = S(); if(st.mode !== 'off' || (st.layer && typeof _map !== 'undefined' && _map && _map.hasLayer(st.layer))) refresh(false); placeGen(st); var cb = document.getElementById('dxf-s2d-colors'), ck = st.mode + '|' + layers().map(function(l){ return l.id + (l.name||'') + (l.solidColor||''); }).join(','); if(cb && cb._k !== ck){ cb._k = ck; dxfSolidColorsRender(); } }catch(e){}
   }, 1500);
   /* genInit membuat ulang _genMap → pasang solid segera, tanpa menunggu interval */
   (function(){ var gi = window.genInit; if(typeof gi === 'function') window.genInit = function(){ var r = gi.apply(this, arguments); try{ setTimeout(function(){ placeGen(S()); }, 250); setTimeout(function(){ placeGen(S()); }, 1200); }catch(e){} return r; }; })();
@@ -46784,6 +46786,37 @@ var SGI_MAP = {
     var t = document.getElementById('dxf-s2d-opv'); if(t) t.textContent = st.opacity + '%';
     var row = document.getElementById('dxf-s2d-oprow'); if(row) row.style.display = st.mode === 'off' ? 'none' : 'flex';
     var m = document.getElementById('dxf-s2d-status'); if(m) m.textContent = st.mode === 'off' ? '' : st.msg;
+    try{ dxfSolidColorsRender(); }catch(e){}
+  };
+  /* v6.8z40: warna solid per objek (layer) DXF — terpisah dari warna garis; dipakai solid 2D & 3D Medan */
+  function esc2(t){ return String(t == null ? '' : t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function hex6(c){ c = String(c || '#888888'); if(/^#[0-9a-f]{6}$/i.test(c)) return c; if(/^#[0-9a-f]{3}$/i.test(c)) return '#' + c[1]+c[1]+c[2]+c[2]+c[3]+c[3]; return '#888888'; }
+  window.dxfSolidColorsRender = function(){
+    var box = document.getElementById('dxf-s2d-colors'); if(!box) return;
+    var st = S(), ls = layers().filter(function(l){ return l.sourceType === 'dxf' && !(typeof _isPondLayer === 'function' && false); });
+    if(st.mode === 'off' || !ls.length){ box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = 'block';
+    box.innerHTML = '<div style="font-family:var(--ui);font-size:9.5px;color:var(--mute);margin-bottom:4px">Warna solid per objek DXF</div>' + ls.map(function(l){
+      var cur = hex6(l.solidColor || l.color || l.fillBaseColor);
+      return '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">' +
+        '<input type="color" value="' + cur + '" onchange="dxfSolidColorSet(\'' + l.id + '\',this.value)" style="width:26px;height:22px;border:none;border-radius:3px;cursor:pointer;background:none;flex-shrink:0">' +
+        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ui);font-size:10.5px;color:var(--txt2)" title="' + esc2(l.name) + '">' + esc2(l.name) + '</span>' +
+        (l.solidColor ? '<button onclick="dxfSolidColorSet(\'' + l.id + '\',null)" title="Kembali ke warna layer" style="background:none;border:1px solid var(--brd);color:var(--mute);border-radius:3px;font-size:9px;padding:1px 6px;cursor:pointer">reset</button>' : '') +
+      '</div>';
+    }).join('');
+  };
+  window.dxfSolidColorSet = function(id, hex){
+    var l = layers().filter(function(x){ return String(x.id) === String(id); })[0]; if(!l) return;
+    if(hex) l.solidColor = hex; else delete l.solidColor;
+    var st = S(); st.sig = ''; st.failed = false; refresh(false);
+    try{
+      var m = (typeof _t3d !== 'undefined') && _t3d && _t3d.map;
+      if(m && m.getLayer && m.getLayer('dxf-solid') && typeof t3dSetDxfStyle === 'function'){
+        m.removeLayer('dxf-solid'); _t3d.solidMesh = null; t3dSetDxfStyle(_t3d.dxfStyle || 'solid');
+      }
+    }catch(e){}
+    try{ if(typeof _persist === 'function') _persist(); }catch(e){}
+    dxfSolidColorsRender();
   };
   window.dxfSolid2dState = function(){ var st = S(); return { mode: st.mode, opacity: st.opacity }; };
   window.dxfSolid2dRestore = function(o){

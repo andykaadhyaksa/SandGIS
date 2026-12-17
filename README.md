@@ -401,3 +401,8 @@ Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digam
 ## v6.8z39 — Layout: bentuk simbol legenda bebas diubah
 - Edit Legend: tiap item (titik, garis, poligon, layer SHP/DXF) punya pilihan "Tipe Simbol Legenda" / "Bentuk di Legenda": Otomatis (default), titik/lingkaran, lingkaran outline, kotak, persegi panjang, segitiga, belah ketupat, bintang, plus, bendera, pin, tanpa simbol, serta gaya garis (solid, putus-putus, panah, dst).
 - Warna isi, warna batas, tebal batas, dan opasitas tetap bisa diatur; "Otomatis" mengembalikan ke bentuk bawaan.
+
+## v6.8z40 — Warna solid per objek DXF
+- Panel "Tampilan DXF di peta" (mode Solid): daftar "Warna solid per objek DXF" — pemilih warna untuk tiap layer DXF + tombol reset. Berlaku di peta 2D, Layout, dan 3D Medan (solid dibangun ulang otomatis).
+- Warna solid terpisah dari warna garis layer; tersimpan di file project (`solidColor`).
+- Solid TIN (dari garis kontur) kini juga berwarna per layer asal garis.
