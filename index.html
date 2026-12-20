@@ -3403,6 +3403,7 @@ setTimeout(hide,8000);})();
           <div class="sg-item" onclick="_rulerKind='area';petaAddMode('ruler')"><span class="sg-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17.5L7.5 6.5l10 3.5 1.5 8z" fill="currentColor" fill-opacity=".18"/><circle cx="5" cy="17.5" r="1" fill="currentColor"/><circle cx="7.5" cy="6.5" r="1" fill="currentColor"/><circle cx="17.5" cy="10" r="1" fill="currentColor"/><circle cx="19" cy="18" r="1" fill="currentColor"/></svg></span>Ukur Luas</div>
           <div class="sg-item" onclick="geToggle()" title="Edit geometri layer SHP yang sudah diunggah: geser / tambah / hapus titik, geser atau hapus fitur"><span class="sg-ico" style="color:#f59e0b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l4-9 7 3 5-6"/><rect x="2.5" y="15.5" width="3" height="3" rx=".6" fill="currentColor" stroke="none"/><rect x="6.5" y="6.5" width="3" height="3" rx=".6" fill="currentColor" stroke="none"/><rect x="13.5" y="9.5" width="3" height="3" rx=".6" fill="currentColor" stroke="none"/><path d="M17 20l.6-2.4L22 13.2l1.8 1.8-4.4 4.4z" stroke-width="1.5"/></svg></span>Edit Geometri</div>
           <div class="sg-item" onclick="pondOpen()" title="Buat kolam: pilih/gambar tapak atas, isi kedalaman &amp; kemiringan lereng — dasar dan lereng dibuat otomatis seperti pond dari DXF"><span class="sg-ico" style="color:#0b84d8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l3-3h12l3 3"/><path d="M6 8l2.5 9h7L18 8"/><path d="M9 12h6"/></svg></span>Buat Kolam</div>
+          <div class="sg-item" onclick="flowOpen()" title="Buat garis arah aliran air hujan di atas permukaan DXF: atur kerapatan, gaya panah; hasilnya garis yang bisa diedit"><span class="sg-ico" style="color:#0b84d8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4 5 6.8 5 9.5A5 5 0 0 1 7 12.5C7 9.800 9 7 12 3z"/><path d="M4 20c2-1.500 3.500-1.500 5.500 0s3.500 1.500 5.500 0 3.500-1.500 5 0"/></svg></span>Aliran Air</div>
         </div>
       </div>
 
@@ -4226,13 +4227,27 @@ setTimeout(hide,8000);})();
             <label class="t3d-sw"><span>Putar otomatis</span><input type="checkbox" id="t3d-orbit" onchange="t3dOrbit(this.checked)"></label>
             <div class="t3d-f"><span>Kecepatan</span><input type="range" id="t3d-orbs" min="1" max="30" value="6"></div>
             <div id="t3d-rain-box" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--b);opacity:.55">
-              <label class="t3d-sw" title="Tetesan hujan jatuh, mengalir menuruni lereng, dan menumpuk di cekungan mengikuti relief yang sedang tampil (DEM global, kontur DXF, atau DEM TIF)"><span>Animasi hujan</span><input type="checkbox" id="t3d-rain" onchange="t3dRainToggle(this.checked)"></label>
-              <div class="t3d-f" title="Atur deras-tidaknya hujan: lebih banyak tetesan, goresan lebih panjang, jejak aliran lebih tebal"><span>Curah hujan</span><input type="range" id="t3d-rain-i" min="1" max="100" value="40" oninput="t3dRainSet(this.value)"><b id="t3d-rain-v" style="width:76px">Sedang</b></div>
+              <label class="t3d-sw" title="Tetes hujan, alur aliran, dan genangan dihitung dari relief yang sedang tampil (DEM global, kontur DXF, atau DEM TIF)"><span>Animasi hujan</span><input type="checkbox" id="t3d-rain" onchange="t3dRainToggle(this.checked)"></label>
+              <div class="t3d-rl"><span>Gaya</span><em id="t3d-rain-cust" hidden>Kustom</em></div>
+              <div class="t3d-seg t3d-rpre" id="t3d-rain-pre" role="group" aria-label="Gaya hujan">
+                <button type="button" data-p="gerimis" aria-pressed="false" onclick="t3dRainPreset('gerimis')">Gerimis</button>
+                <button type="button" data-p="alami" aria-pressed="false" onclick="t3dRainPreset('alami')">Alami</button>
+                <button type="button" data-p="deras" aria-pressed="false" onclick="t3dRainPreset('deras')">Deras</button>
+                <button type="button" data-p="badai" aria-pressed="false" onclick="t3dRainPreset('badai')">Badai</button>
+                <button type="button" data-p="analisis" aria-pressed="false" onclick="t3dRainPreset('analisis')">Analisis</button>
+              </div>
+              <div class="t3d-note t3d-pdesc" id="t3d-rain-pdesc"></div>
+              <div class="t3d-f" title="Jumlah tetesan dan ketebalan jejak aliran"><span>Curah hujan</span><input type="range" id="t3d-rain-i" min="1" max="100" value="40" aria-label="Curah hujan" oninput="t3dRainSet(this.value)"><b id="t3d-rain-v">Sedang</b></div>
+              <div class="t3d-f" title="Kemiringan jatuh dan hembusan angin pada efek hujan"><span>Angin</span><input type="range" id="t3d-rain-w" min="0" max="100" value="25" aria-label="Angin" oninput="t3dRainTune('wind',this.value)"><b id="t3d-rain-wv">Ringan</b></div>
+              <div class="t3d-f" title="Kabut hujan dan peredupan tepi layar"><span>Atmosfer</span><input type="range" id="t3d-rain-a" min="0" max="100" value="30" aria-label="Atmosfer" oninput="t3dRainTune('atm',this.value)"><b id="t3d-rain-av">30%</b></div>
+              <label class="t3d-sw" title="Garis hujan yang jatuh di depan kamera. Hanya efek visual, tidak memengaruhi hitungan aliran"><span>Hujan di udara <i>visual</i></span><input type="checkbox" id="t3d-rain-air" checked onchange="t3dRainOpt('air',this.checked)"></label>
               <label class="t3d-sw" title="Tampilkan cekungan tempat air menumpuk: permukaan air yang naik, bayangan area potensial genangan, dan nomor lokasi"><span>Genangan (air menumpuk)</span><input type="checkbox" id="t3d-rain-pond" checked onchange="t3dRainOpt('pond',this.checked)"></label>
               <label class="t3d-sw" title="Tampilkan jaringan alur air (garis + panah menuju hilir)"><span>Alur &amp; arah aliran</span><input type="checkbox" id="t3d-rain-net" checked onchange="t3dRainOpt('net',this.checked)"></label>
+              <button class="t3d-btn" type="button" id="t3d-rain-pause" aria-pressed="false" onclick="t3dRainPause()" title="Bekukan animasi untuk memeriksa atau menangkap gambar">Jeda animasi</button>
+              <div id="t3d-rain-q" class="t3d-note" hidden></div>
               <div id="t3d-rain-info" class="t3d-note" style="display:none"></div>
               <button class="t3d-btn" type="button" id="t3d-rain-dxf" style="display:none" onclick="t3dRainUseDxf()" title="Layer DXF terdeteksi tetapi relief 3D belum mengikuti kontur DXF">Hujan ikut kontur DXF</button>
-              <div class="t3d-note">Air mengalir menuruni lereng mengikuti relief yang tampil dan menumpuk di cekungan (angka biru = lokasi genangan; air naik sesuai waktu). Alur putus-putus berpanah menunjukkan arah aliran; makin tebal = makin banyak air. Untuk membaca kontur DXF / DEM TIF, aktifkan "Ikut kontur DXF" / "Ikut DEM (TIF)" di tab Lapisan. Perbesar peta (zoom ≥ 10,5).</div>
+              <div class="t3d-note">Tetes di permukaan, alur, dan genangan dihitung dari relief yang tampil. Angka biru = lokasi genangan, alur makin tebal = air makin banyak. Untuk membaca kontur DXF / DEM TIF, aktifkan "Ikut kontur DXF" / "Ikut DEM (TIF)" di tab Lapisan. Perbesar peta (zoom ≥ 10,5).</div>
             </div>
           </div>
           <div class="t3d-grp"><h4>Tampilan</h4>
@@ -5283,11 +5298,26 @@ function _pointAtDistance(points, targetKm) {
   var last = points.length - 1;
   return { latlng: points[last], bearing: _computeBearing(points[Math.max(0,last-1)], points[last]) };
 }
+/* Posisi panah berulang (km dari awal garis). gapM>0 = jarak tetap (meter); 0/kosong = jumlah tetap (default lama). */
+function _arrowDistances(totalKm, lineStyle, gapM) {
+  var out = [];
+  if (!(totalKm > 0)) return out;
+  var gapKm = (gapM > 0) ? gapM / 1000 : 0;
+  if (gapKm > 0) {
+    var n = Math.max(1, Math.min(600, Math.floor(totalKm / gapKm + 1e-9)));
+    var start = (totalKm - (n - 1) * gapKm) / 2;
+    for (var i = 0; i < n; i++) out.push(Math.min(totalKm - 0.0001, Math.max(0, start + i * gapKm)));
+  } else {
+    var div = (lineStyle === 'arrow-repeat-dense') ? 8 : 4, sp = totalKm / div;
+    for (var j = 0; j < div; j++) out.push(Math.min(totalKm - 0.0001, sp * j + sp / 2));
+  }
+  return out;
+}
 function _makeArrowMarker(latlng, bearingDeg, color, arrowSize, paneName) {
   // arrowSize: 1–4, default 1. Skala: w=6+4*(s-1), h=13+4*(s-1)
-  var s = arrowSize != null ? Math.max(0.5, Math.min(5, arrowSize)) : 1;
-  var w = Math.round(6 * s);   // setengah lebar kiri/kanan
-  var h = Math.round(13 * s);  // tinggi panah
+  var s = arrowSize != null ? Math.max(0.15, Math.min(5, arrowSize)) : 1;
+  var w = Math.max(1, Math.round(6 * s));   // setengah lebar kiri/kanan
+  var h = Math.max(2, Math.round(13 * s));  // tinggi panah
   var aX = Math.round(w);      // iconAnchor X = lebar total / 2
   var aY = Math.round(h * 0.7);// iconAnchor Y = titik "pangkal" panah
   return L.marker(latlng, {
@@ -5302,6 +5332,12 @@ function _makeArrowMarker(latlng, bearingDeg, color, arrowSize, paneName) {
 }
 /* Bangun layer Leaflet (layerGroup) utk satu garis manual, lengkap dgn kepala panah
    sesuai gaya: panah ujung (solid/putus-putus) atau panah berulang sepanjang garis. */
+/* Faktor skala ketebalan/panah terhadap zoom (zoomRef = zoom saat ukuran diatur). */
+function _lineZoomK(item, map) {
+  if (!item || !item.zoomRef || !map) return 1;
+  var k = Math.pow(2, (map.getZoom() - item.zoomRef) * 0.7);
+  return Math.max(0.2, Math.min(3, k));
+}
 function _buildLineLayer(points, opts) {
   var group = L.layerGroup();
   var lineStyle = opts.lineStyle || 'solid';
@@ -5314,7 +5350,7 @@ function _buildLineLayer(points, opts) {
   var rendererLine = opts._forceRenderer || undefined;
   var style = {
     color: color,
-    weight: (opts.weight != null ? opts.weight : 3.5),
+    weight: Math.max(0.6, (opts.weight != null ? opts.weight : 3.5) * _lineZoomK(opts, _tm)),
     opacity: (opts.opacity != null ? opts.opacity : 90) / 100
   };
   if (dash) style.dashArray = dash;
@@ -5383,7 +5419,7 @@ function _buildLineLayer(points, opts) {
     }
   });
 
-  var arrowSz = opts.arrowSize != null ? opts.arrowSize : 1;
+  var arrowSz = (opts.arrowSize != null ? opts.arrowSize : 1) * _lineZoomK(opts, _tm);
                 (opts.arrowSize != null ? opts.arrowSize : 1);
   if ((lineStyle === 'arrow' || lineStyle === 'arrow-dashed-end') && points.length >= 2) {
     var p1 = points[points.length-2], p2 = points[points.length-1];
@@ -5392,13 +5428,10 @@ function _buildLineLayer(points, opts) {
   } else if ((lineStyle === 'arrow-repeat' || lineStyle === 'arrow-repeat-dense') && points.length >= 2) {
     var totalKm = _totalLengthKm(points);
     if (totalKm > 0) {
-      var divisions = (lineStyle === 'arrow-repeat-dense') ? 8 : 4;
-      var spacingKm = totalKm / divisions;
-      for (var i = 0; i < divisions; i++) {
-        var d = Math.min(totalKm - 0.0001, spacingKm * i + spacingKm / 2);
+      _arrowDistances(totalKm, lineStyle, opts.arrowGapM).forEach(function(d) {
         var res = _pointAtDistance(points, d);
         _makeArrowMarker(res.latlng, res.bearing, color, arrowSz, paneName).addTo(group);
-      }
+      });
     }
   }
   return group;
@@ -5415,6 +5448,9 @@ function _lineBuildPopupHtml(item) {
     + '<div class="sgp-acts two">'
     +   _sgpBtn('','nodes','Edit titik','_map.closePopup();petaQuickEditVertices(\'line\',\''+item.id+'\')','Geser / tambah / hapus titik garis')
     +   _sgpBtn('','chart','Profil elevasi','_map.closePopup();elevOpenModal(\''+item.id+'\')','Profil elevasi sepanjang garis (butuh layer TIF/DEMNAS atau DXF kontur aktif)')
+    + '</div>'
+    + '<div class="sgp-acts">'
+    +   _sgpBtn('','nodes','Balik arah','petaReverseLine(\''+item.id+'\')','Balik arah garis (awal ⇄ akhir): menukar arah panah')
     + '</div>'
     + '</div>';
 }
@@ -6120,7 +6156,7 @@ function petaInit() {
   /* Rebuild arrow-repeat markers saat zoom berubah agar posisi panah merata di garis */
   _map.on('zoomend', function() {
     (typeof _lines !== 'undefined' ? _lines : []).forEach(function(l) {
-      if ((l.lineStyle||'') === 'arrow-repeat' || (l.lineStyle||'') === 'arrow-repeat-dense') {
+      if (l.zoomRef || (l.lineStyle||'') === 'arrow-repeat' || (l.lineStyle||'') === 'arrow-repeat-dense') {
         _rebuildLineLayer(l);
       }
     });
@@ -13149,7 +13185,7 @@ function _saveLineDirect() {
   if (_tempVertices) { _map.removeLayer(_tempVertices); _tempVertices = null; }
   var lid = 'line_'+(_uid++);
   var nm = 'Garis ' + (_lines.length + 1);
-  var item = { id:lid, name:nm, color:defColor, points:pts, lineStyle:'solid', weight:3.5, opacity:90, layer:null };
+  var item = { id:lid, name:nm, color:defColor, points:pts, lineStyle:'solid', weight:3.5, opacity:90, zoomRef:(_map?_map.getZoom():0), layer:null };
   item.layer = _buildLineLayer(pts, item);
   item.layer.addTo(_map);
   if (item.layer._mainPolyline) item.layer._mainPolyline.bindPopup(_lineBuildPopupHtml(item));
@@ -13218,6 +13254,30 @@ function petaChangeArrowSize(id, size) {
   var item = _lines.find(function(x){ return x.id === id; });
   if (!item) return;
   item.arrowSize = Math.max(0.5, Math.min(4, size));
+  if (item.zoomRef && _map) item.zoomRef = _map.getZoom();
+  _rebuildLineLayer(item);
+  _persist();
+}
+
+function petaChangeZoomScale(id, on) {
+  var item = _lines.find(function(x){ return x.id === id; });
+  if (!item) return;
+  item.zoomRef = on && _map ? _map.getZoom() : 0;
+  _rebuildLineLayer(item);
+  _persist();
+}
+function petaReverseLine(id) {
+  var item = _lines.find(function(x){ return x.id === id; });
+  if (!item) return;
+  item.points = item.points.slice().reverse();
+  if (_map) _map.closePopup();
+  _rebuildLineLayer(item);
+  petaRenderShapesList(); _persist();
+}
+function petaChangeArrowGap(id, m) {
+  var item = _lines.find(function(x){ return x.id === id; });
+  if (!item) return;
+  item.arrowGapM = Math.max(0, +m || 0);
   _rebuildLineLayer(item);
   _persist();
 }
@@ -13265,6 +13325,7 @@ function petaChangeLineWeight(id, weight) {
   var l = _lines.find(function(x){ return x.id===id; });
   if (!l) return;
   l.weight = weight;
+  if (l.zoomRef && _map) l.zoomRef = _map.getZoom();
   if (l.layer && l.layer._mainPolyline) l.layer._mainPolyline.setStyle({ weight: weight });
   _persist();
 }
@@ -14531,6 +14592,16 @@ function _shapeRowHtml(kind, item, sub) {
           '<span style="font-family:var(--ui);font-size:9.5px;color:var(--txt2);width:28px;text-align:right">'+(item.arrowSize||1).toFixed(1)+'\u00d7</span>' +
         '</div>'
       : '') +
+      (lineStyle.indexOf('arrow-repeat') >= 0 ?
+        '<div style="display:flex;align-items:center;gap:6px;margin-top:6px" title="0 = otomatis (jumlah panah tetap). Isi nilai &gt; 0 agar jarak antar panah tetap (meter) sehingga garis panjang/pendek sama rapatnya.">' +
+          '<span style="font-family:var(--ui);font-size:9.5px;color:var(--mute);flex-shrink:0;width:58px">Jarak panah</span>' +
+          '<input type="range" min="0" max="2000" step="10" value="'+(item.arrowGapM||0)+'" oninput="petaChangeArrowGap(\''+id+'\',parseFloat(this.value));this.nextElementSibling.textContent=(+this.value>0?this.value+\' m\':\'Auto\')" style="flex:1">' +
+          '<span style="font-family:var(--ui);font-size:9.5px;color:var(--txt2);width:40px;text-align:right">'+(item.arrowGapM>0?item.arrowGapM+' m':'Auto')+'</span>' +
+        '</div>'
+      : '') +
+      '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-family:var(--ui);font-size:9.5px;color:var(--mute);cursor:pointer" title="Ketebalan garis &amp; ukuran panah mengecil saat zoom-out dan membesar saat zoom-in. Ukuran yang Anda atur berlaku pada zoom saat ini.">' +
+        '<input type="checkbox" '+(item.zoomRef?'checked ':'')+'onchange="petaChangeZoomScale(\''+id+'\',this.checked)"> Skala ikut zoom (ukuran sesuai zoom saat ini)' +
+      '</label>' +
       '<div style="display:flex;align-items:center;gap:6px;margin-top:6px">' +
         '<span style="font-family:var(--ui);font-size:9.5px;color:var(--mute);flex-shrink:0;width:58px">Transparansi</span>' +
         '<input type="range" min="10" max="100" value="'+opacity+'" oninput="petaChangeLineOpacity(\''+id+'\',parseInt(this.value));this.nextElementSibling.textContent=this.value+\'%\'" style="flex:1">' +
@@ -16207,7 +16278,7 @@ function tifRenderLayer(georaster, fileName, colorScheme) {
       ['contourOn','contourInterval','contourMajor','contourColor','contourLabelColor',
        'contourLabelSize','contourLabelDensity','contourWeightMinor','contourWeightMajor',
        'contourOpacity','contourLabelPlacement','contourLabelOffsetX','contourLabelOffsetY',
-       'contourLabelAutoHide','contourLabelAlong','contourLabelFill','contourBelowShp','contourDetail',
+       'contourLabelAutoHide','contourLabelAlong','contourLabelFill','contourBelowShp','contourDetail','contourLabelY',
        'hillshadeOn','hillshadeAzim','hillshadeAlt','hillshadeZ','hillshadeOpacity'
       ].forEach(function(k){ if (_meta[k] != null) layerObj[k] = _meta[k]; });
       // Bangun kontur jika sebelumnya aktif
@@ -19556,13 +19627,14 @@ function _layerOrderApply() {
   var N = _layerOrder.length;
   for (var i = 0; i < N; i++) {
     var it = _layerOrder[i];
-    var zIndex = 220 + (N - i);
+    var zIndex = 220 + 2 * (N - i);   /* v6.8z44: selang 2 agar solid DXF 2D bisa disisipkan tepat di atas layer DXF teratas */
     _ensureLayerPane(it.id, zIndex, _map);
     // Sync ke _genMap jika sedang terbuka
     if (typeof _genMap !== 'undefined' && _genMap) {
       _ensureLayerPane(it.id, zIndex, _genMap);
     }
   }
+  try { if (typeof window.dxfSolid2dPlaceNow === 'function') window.dxfSolid2dPlaceNow(); } catch (eS) {}
   // Re-terapkan zIndex pane kontur per-TIF (opsi "sembunyikan garis di bawah SHP/DXF")
   // supaya tetap konsisten walau layer SHP/DXF baru ditambah/diurut ulang.
   if (typeof _tifLayers !== 'undefined' && _tifLayers.length) {
@@ -20126,7 +20198,7 @@ function _lineStripForSave(l) {
   return {
     id: l.id, name: l.name, color: l.color, points: l.points,
     lineStyle: l.lineStyle, weight: l.weight, opacity: l.opacity,
-    arrowSize: l.arrowSize,
+    arrowSize: l.arrowSize, arrowGapM: l.arrowGapM, zoomRef: l.zoomRef, flowGen: l.flowGen, drainGen: l.drainGen, pipeGen: l.pipeGen, pipeWarn: l.pipeWarn,
     legendName: l.legendName, legendHidden: l.legendHidden,
     showLabel: l.showLabel, labelSize: l.labelSize, labelColor: l.labelColor,
     labelOffsetLat: l.labelOffsetLat, labelOffsetLng: l.labelOffsetLng,
@@ -20183,6 +20255,9 @@ function _collectProjectState() {
       contourOpacity: l.contourOpacity,
       contourLabelPlacement: l.contourLabelPlacement,
       contourLabelOffsetX: l.contourLabelOffsetX, contourLabelOffsetY: l.contourLabelOffsetY,
+      /* v6.8z43: pengaturan yang sebelumnya tidak ikut tersimpan */
+      contourLabelAutoHide: l.contourLabelAutoHide, contourLabelAlong: l.contourLabelAlong, contourLabelFill: l.contourLabelFill,
+      contourBelowShp: l.contourBelowShp, contourDetail: l.contourDetail, contourLabelY: l.contourLabelY,
       hillshadeOn: l.hillshadeOn, hillshadeAzim: l.hillshadeAzim,
       hillshadeAlt: l.hillshadeAlt, hillshadeZ: l.hillshadeZ, hillshadeOpacity: l.hillshadeOpacity,
       layerVisible: !(_map && l.layer && !_map.hasLayer(l.layer))
@@ -20863,7 +20938,8 @@ async function _sgRestoreBig(rec, pool) {
   if (!ok || !nl) return { ok: false, why: 'DXF besar gagal dimuat' };
   nl._srcAsset = a.id;
   // gaya & pengaturan tersimpan
-  ['name', 'color', 'weight', 'opacity', 'lineStyle', 'fillStyle', 'fillOpacity', 'fillBaseColor', 'solidColor', 'cadColors', 'legendName', 'legendHidden', 'labelVisible', 'labelFontSize', 'labelColor', 'labelField'].forEach(function (k) {
+  ['name', 'color', 'weight', 'opacity', 'lineStyle', 'fillStyle', 'fillOpacity', 'fillBaseColor', 'solidColor', 'cadColors', 'legendName', 'legendHidden', 'labelVisible', 'labelFontSize', 'labelColor', 'labelField',
+    'fillColorMode', 'fillColorField', 'fillStyleMap', 'outlineColorMode', 'outlineColorField', 'outlineStyleMap', 'labelFields', '_hiddenFids'].forEach(function (k) {
     if (rec[k] !== undefined && rec[k] !== null) nl[k] = rec[k];
   });
   try {
@@ -20907,6 +20983,11 @@ async function _sgRunHeavy(data, pool) {
     } catch (e) { console.warn('[SandGIS aset] pulihkan', j.k, e); r = { ok: false, why: String(e && e.message || e) }; }
     if (r && r.ok) idMap[r.type + ':' + r.oldId] = r.newId; else bad.push((j.r.name || j.k) + ' — ' + (r && r.why || 'gagal'));
   }
+  try {   /* v6.8z43: id layer berat berganti saat dimuat ulang → pindahkan pengaturan simbol legenda Layout ke id baru */
+    var _so = (typeof _genState !== 'undefined' && _genState) ? _genState.legendSymOverrides : null;
+    if (_so) { var _mv = {}; Object.keys(_so).forEach(function (k) { var n = idMap['shp:' + k] || idMap['tif:' + k]; if (n && n !== k) _mv[k] = n; });
+      Object.keys(_mv).forEach(function (k) { _so[_mv[k]] = _so[k]; delete _so[k]; }); }
+  } catch (e) { console.warn('[SandGIS aset] legenda', e); }
   try {   // urutan tampilan layer (id layer berat berganti saat dimuat ulang)
     if (data.layerOrderFull && data.layerOrderFull.length && typeof _layerOrderRestore === 'function') {
       _layerOrderRestore(data.layerOrderFull.map(function (it) { var nid = idMap[it.type + ':' + it.id]; return { type: it.type, id: nid || it.id }; }));
@@ -22403,7 +22484,7 @@ function genInit() {
   var _genRenderers = {};
   for (var _ri = _genN - 1; _ri >= 0; _ri--) {
     var _rit = _layerOrder[_ri];
-    var _rzIndex = 220 + (_genN - _ri);
+    var _rzIndex = 220 + 2 * (_genN - _ri);
     _genRenderers[_rit.id] = _genMakeRenderer(_rit.id, _rzIndex);
   }
 
@@ -24890,6 +24971,8 @@ function _genMainMapVectorDraw(ctx, map) {
   // Ini memastikan urutan visual di PNG persis sama dengan tampilan peta.
 
   /* Helper — gambar satu layer SHP ke canvas, skip fitur yang hidden */
+  var _dxfTxtQueue = [];
+  function _flushDxfTxt() { var q = _dxfTxtQueue; _dxfTxtQueue = []; q.forEach(function(f){ try { f(); } catch(e) {} }); }
   function _drawShp(l) {
     // Sumber kebenaran utama: apakah layer clone ada & terpasang di _genMap.
     // Fallback: kalau clone tidak ada/tidak terpasang, cek visibilitas ASLI di
@@ -24949,7 +25032,8 @@ function _genMainMapVectorDraw(ctx, map) {
     // Nama / teks DXF (v6.8z29)
     try {
       if (l.dxfTexts && l.dxfTexts.length && typeof dxfTxtDrawCanvas === 'function') {
-        dxfTxtDrawCanvas(l, ctx, function(la, ln) { return (typeof ll2c === 'function') ? ll2c(la, ln) : map.latLngToContainerPoint(L.latLng(la, ln)); });
+        // Ditunda: nama DXF digambar SETELAH solid DXF agar tidak tertutup (lihat _flushDxfTxt)
+        _dxfTxtQueue.push(function() { dxfTxtDrawCanvas(l, ctx, function(la, ln) { return (typeof ll2c === 'function') ? ll2c(la, ln) : map.latLngToContainerPoint(L.latLng(la, ln)); }); });
       }
     } catch (eT) {}
   }
@@ -24972,13 +25056,10 @@ function _genMainMapVectorDraw(ctx, map) {
                typeof _totalLengthKm === 'function' && typeof _pointAtDistance === 'function') {
       var totalKm = _totalLengthKm(l.points);
       if (totalKm > 0) {
-        var divisions = (lineStyle === 'arrow-repeat-dense') ? 8 : 4;
-        var spacingKm = totalKm / divisions;
-        for (var i = 0; i < divisions; i++) {
-          var d = Math.min(totalKm - 0.0001, spacingKm * i + spacingKm / 2);
+        _arrowDistances(totalKm, lineStyle, l.arrowGapM).forEach(function(d) {
           var res = _pointAtDistance(l.points, d);
           if (res) _genDrawArrowHeadAt(ctx, map, res.latlng, res.bearing, l.color, arrowSz);
-        }
+        });
       }
     }
   }
@@ -25017,11 +25098,21 @@ function _genMainMapVectorDraw(ctx, map) {
   // fallback loop di bawah karena sudah "dianggap" tergambar. Hasilnya layer hilang
   // total dari PDF/PNG walau tampil normal & tercentang di peta interaktif.
   var drawnIds = {};
+  // v6.8z48: solid DXF (mode 'solid') disisipkan tepat di atas layer DXF teratas, bukan di atas SEMUA layer
+  // (sama seperti peta 2D) — garis/layer yang urutannya di atas DXF tetap tampak di atas solid.
+  var _solidTopIdx = -1, _solidDone = false;
+  for (var _k = 0; _k < _layerOrder.length; _k++) {
+    var _ko = _layerOrder[_k];
+    if (_ko.type !== 'shp') continue;
+    var _ks = _shpLayers.find(function(x){ return x.id === _ko.id; });
+    if (_ks && _ks.sourceType === 'dxf' && _genItemVisible(_ks)) { _solidTopIdx = _k; break; }
+  }
   for (var _ci = _layerOrder.length - 1; _ci >= 0; _ci--) {
     var _cit = _layerOrder[_ci];
     if (_cit.type === 'shp') {
       var _sl = _shpLayers.find(function(x){ return x.id === _cit.id; });
       if (_sl) { _drawShp(_sl); drawnIds[_cit.type + ':' + _cit.id] = true; }
+      if (_ci === _solidTopIdx && !_solidDone) { _solidDone = true; try { if (window.__sgDxfSolidDraw) window.__sgDxfSolidDraw(ctx, map, 'top'); } catch (eS3) {} }
     } else if (_cit.type === 'line') {
       var _ll = (typeof _lines !== 'undefined' ? _lines : []).find(function(x){ return x.id === _cit.id; });
       if (_ll) { _drawLine(_ll); drawnIds[_cit.type + ':' + _cit.id] = true; }
@@ -25037,7 +25128,8 @@ function _genMainMapVectorDraw(ctx, map) {
   (typeof _polygons !== 'undefined' ? _polygons : []).forEach(function(pg){ if (!drawnIds['polygon:'+pg.id]) _drawPoly(pg); });
 
   // DXF solid (mode Solid — Realistic) — menutupi garis DXF, di bawah titik pemantauan
-  try { if (window.__sgDxfSolidDraw) window.__sgDxfSolidDraw(ctx, map, 'top'); } catch (eS2) {}
+  if (!_solidDone) { try { if (window.__sgDxfSolidDraw) window.__sgDxfSolidDraw(ctx, map, 'top'); } catch (eS2) {} }
+  _flushDxfTxt();
 
   // Kontur TIF yang TIDAK "di bawah SHP/DXF" → di atas semua layer vektor & solid (z 480 di Peta 1)
   (_tifLayers || []).forEach(function(l) {
@@ -33194,7 +33286,7 @@ button:focus-visible,.sg-item:focus-visible,.sg-lbl:focus-visible{outline:2px so
   var TABS=[
     {id:'proyek',label:'Proyek',file:true,groups:[['Berkas',['sgSaveProject()','sgSaveProjectAs()','sgOpenProject()']]]},
     {id:'data',label:'Data',groups:[['Unggah data',["sgUp('shp')","sgUp('dxf')","sgUp('tif')","sgUp('png')","sgUp('kmz')","sgUp('gpkg')","sgUp('gdb')"]],['Konversi',['cvOpenModal()']],['Titik',['petaShowImportModal()']]]},
-    {id:'edit',label:'Edit',groups:[['Titik',[A+"sampling')",A+"inlet')",A+"outlet')",A+"outfall')",A+"hulu')",A+"hilir')",'petaShowCustomMarkerModal()']],['Gambar',[A+"garis')",A+"polygon')",A+"rectangle')",A+"circle')","_rulerKind='dist'","_rulerKind='area'"]],['Edit SHP',['geToggle()']],['Kolam',['pondOpen()']],['Kelola',['petaClearAll','petaHardResetShapes']]]},
+    {id:'edit',label:'Edit',groups:[['Titik',[A+"sampling')",A+"inlet')",A+"outlet')",A+"outfall')",A+"hulu')",A+"hilir')",'petaShowCustomMarkerModal()']],['Gambar',[A+"garis')",A+"polygon')",A+"rectangle')",A+"circle')","_rulerKind='dist'","_rulerKind='area'"]],['Edit SHP',['geToggle()']],['Kolam',['pondOpen()']],['Aliran',['flowOpen()']],['Kelola',['petaClearAll','petaHardResetShapes']]]},
     {id:'analisis',label:'Analisis',groups:[['Sungai',['sgtOpen()']],['Hidrologi',['sgThOpen()','sgCatchOpen()','sgFlowOpen()']],['Air Tanah',['sgHgOpen()']],['Terrain & KMZ',['sgHsKontur()','sgLabelKmz()','sgDxfAreaOpen()']]]},
     {id:'tampilan',label:'Tampilan',groups:[['Peta',['open3DMap()','petaToggleDMS()']],['Panel',['@panel']]]}
   ];
@@ -33406,16 +33498,25 @@ button:focus-visible,.sg-item:focus-visible,.sg-lbl:focus-visible{outline:2px so
   function ptSig(){ try{ return (ptOpen?1:0)+JSON.stringify(typeOpen)+_markers.map(function(x){return x.id+(x.hidden?0:1)+x.type+'~'+x.name;}).join(','); }catch(e){return '';} }
   function items(){var o=[];try{_layerOrder.forEach(function(r){var it=_layerOrderGetItem(r.type,r.id); if(it) o.push({type:r.type,id:r.id,it:it});});}catch(e){} return o;}
   function pname(){try{return document.getElementById('sg-project-name').value.trim();}catch(e){return '';}}
+  var flowTreeOpen=false;
   function render(force){
     var L=items(),m=0; try{m=_markers.length;}catch(e){}
     var hc=0; try{hc=_markers.filter(function(x){return x.hidden;}).length;}catch(e){}
-    var s=pname()+'|'+m+'|'+hc+'|'+selKey+'|'+flt.value+'|'+ptSig()+'|'+L.map(function(x){return x.type+x.id+'|'+x.it.name+'|'+x.it.color+'|'+(vis(x.it)?1:0);}).join(',');
+    var s=pname()+'|'+flowTreeOpen+'|'+m+'|'+hc+'|'+selKey+'|'+flt.value+'|'+ptSig()+'|'+L.map(function(x){return x.type+x.id+'|'+x.it.name+'|'+x.it.color+'|'+(vis(x.it)?1:0);}).join(',');
     if(!force&&s===lastSig) return; lastSig=s;
     var q=flt.value.trim().toLowerCase(),h='<div class="rg-row rg-root">'+MAP+'<span class="rg-name">'+esc(pname()||'Proyek SandGIS')+'</span></div>';
+    var flw=L.filter(function(x){return x.type==='line'&&x.it.flowGen;}), flwDone=false;
     L.forEach(function(x,i){
+      if(x.type==='line'&&x.it.flowGen&&!q){
+        if(!flwDone){ flwDone=true;
+          var fv=flw.filter(function(y){return vis(y.it);}).length;
+          h+='<div class="rg-row rg-leaf rg-flw" data-n="'+flw.length+'" data-hc="'+(flw.length-fv)+'" title="Garis aliran air hujan hasil generate"><span class="rg-car" data-car="flow" title="Buka/tutup rincian garis">'+(flowTreeOpen?'▾':'▸')+'</span><input type="checkbox"'+(fv===flw.length?' checked':'')+' aria-label="Tampilkan semua garis aliran"><span class="rg-ic">'+icon('line',flw[0].it.color)+'</span><span class="rg-name">Aliran air hujan ('+flw.length+')</span></div>';
+        }
+        if(!flowTreeOpen) return;
+      }
       var name=x.it.name||'(tanpa nama)'; if(q&&name.toLowerCase().indexOf(q)<0) return;
       var key=x.type+':'+x.id,sel=key===selKey;
-      h+='<div class="rg-row rg-leaf'+(sel?' sel':'')+'" role="treeitem" tabindex="0" aria-selected="'+sel+'" data-k="'+esc(key)+'" data-type="'+x.type+'" data-id="'+esc(x.id)+'">'+
+      h+='<div class="rg-row rg-leaf'+(sel?' sel':'')+'" role="treeitem" tabindex="0" aria-selected="'+sel+'"'+(x.type==='line'&&x.it.flowGen?' style="margin-left:26px"':'')+' data-k="'+esc(key)+'" data-type="'+x.type+'" data-id="'+esc(x.id)+'">'+
         '<input type="checkbox"'+(vis(x.it)?' checked':'')+' aria-label="Tampilkan '+esc(name)+'"><span class="rg-ic">'+icon(x.type,x.it.color)+'</span><span class="rg-name" title="'+esc(name)+'">'+esc(name)+'</span>'+
         (sel?'<span class="rg-act"><button type="button" data-a="up" title="Naikkan" aria-label="Naikkan"'+(i===0?' disabled':'')+'>▲</button><button type="button" data-a="down" title="Turunkan" aria-label="Turunkan"'+(i===L.length-1?' disabled':'')+'>▼</button>'+(x.type==='shp'?'<button type="button" data-a="edit" title="Edit geometri" aria-label="Edit geometri">✏️</button>':'')+'<button type="button" data-a="zoom" title="Zoom ke layer" aria-label="Zoom ke layer">⌕</button></span>':'')+'</div>';
     });
@@ -33434,17 +33535,20 @@ button:focus-visible,.sg-item:focus-visible,.sg-lbl:focus-visible{outline:2px so
     if(!L.length&&!m) h+='<p class="rg-empty">Belum ada layer. Tambahkan titik atau gambar di tab Edit, atau unggah data di tab Data.</p>';
     h+='<div class="rg-row rg-base">'+MAP+'<span class="rg-name">Peta dasar</span></div>';
     tree.innerHTML=h;
+    var fgr=tree.querySelector('.rg-flw'); if(fgr){var fi=fgr.querySelector('input'); fi.indeterminate=(+fgr.dataset.hc>0&&+fgr.dataset.hc<+fgr.dataset.n);}
     var pr=tree.querySelector('.rg-pts input'); if(pr){var r0=pr.closest('.rg-pts'); pr.indeterminate=(+r0.dataset.hc>0&&+r0.dataset.hc<+r0.dataset.n);}
     Array.prototype.forEach.call(tree.querySelectorAll('.rg-ptt'),function(r){ var ip=r.querySelector('input'); if(ip) ip.indeterminate=(+r.dataset.hc>0&&+r.dataset.hc<+r.dataset.n); });
   }
   function toggle(t,id){try{if(t==='shp') shpToggleLayer(id); else if(t==='tif') tifToggleVisibility(id); else if(t==='img') window.sgOverlays.setVisible(id); else if(t==='png') pngToggleLayer(id); else petaToggleShapeVisibility(t,id);}catch(e){}}
   tree.addEventListener('click',function(e){
     var car=e.target.closest('.rg-car');
-    if(car){ var ck=car.dataset.car; if(ck==='root') ptOpen=!ptOpen; else typeOpen[ck]=!typeOpen[ck]; render(true); return; }
+    if(car){ var ck=car.dataset.car; if(ck==='flow') flowTreeOpen=!flowTreeOpen; else if(ck==='root') ptOpen=!ptOpen; else typeOpen[ck]=!typeOpen[ck]; render(true); return; }
     var tt=e.target.closest('.rg-ptt');
     if(tt){ if(e.target.matches('input')){ var on=e.target.checked; try{ _markers.forEach(function(x){ if(x.type===tt.dataset.pt){ x.hidden=!on; _markerApplyVisibility(x); } }); _markerAfterVisibilityChange(); }catch(er){} render(true); } else { typeOpen[tt.dataset.pt]=!typeOpen[tt.dataset.pt]; render(true); } return; }
     var pm=e.target.closest('.rg-ptm');
     if(pm){ var mid=pm.dataset.mid; if(e.target.matches('input')){ try{ markerSetVisible(mid,e.target.checked); }catch(er){} render(true); } else { try{ _flyTo(mid); }catch(er){} } return; }
+    var fg=e.target.closest('.rg-flw');
+    if(fg){ if(e.target.matches('input')){ var on2=e.target.checked; try{ _lines.forEach(function(l){ if(l.flowGen){ var v0=_map&&l.layer&&_map.hasLayer(l.layer); if(!!v0!==on2) petaToggleShapeVisibility('line',l.id); } }); }catch(er){} render(true); } else { flowTreeOpen=!flowTreeOpen; render(true); } return; }
     var pr=e.target.closest('.rg-pts');
     if(pr){ if(e.target.matches('input')){ try{markerSetAllVisible(e.target.checked);}catch(er){} render(true);} return; }
     var row=e.target.closest('.rg-leaf[data-id]'); if(!row) return;
@@ -33898,7 +34002,7 @@ html[lang=en] #rg-ribbon .rg-panel .sg-item .rg-lb{max-width:none;overflow:visib
 <script id="rustgis-lang">
 (function(){
   var D={"Hilir":"Downstream","Hulu & hilir siap — isi opsi lalu klik Hitung":"Upstream & downstream ready — set options then click Calculate","HULU ✎":"UPSTREAM ✎","HILIR ✎":"DOWNSTREAM ✎","(Esc = batal)":"(Esc = cancel)","Pemilihan titik dihentikan — klik kotak HULU atau HILIR di bawah, atau Mulai Ulang":"Point picking stopped — click the UPSTREAM or DOWNSTREAM box below, or Restart","Dijeda — panel segmentasi tersembunyi":"Paused — segmentation panel is hidden","Klik untuk memilih ulang titik Hulu":"Click to re-pick the Upstream point","Klik untuk memilih ulang titik Hilir":"Click to re-pick the Downstream point","Jarak dari Hulu":"Distance from Upstream","Jarak dari Hilir":"Distance from Downstream","Segmen":"Segment","Offset (m)":"Offset (m)","Titik Tengah (Lat, Lng)":"Midpoint (Lat, Lng)","Elevasi (m)":"Elevation (m)","Panjang total:":"Total length:","Segmen:":"Segments:","Per segmen:":"Per segment:","Download Excel Segmentasi":"Download Segmentation Excel","Excel segmentasi berhasil didownload":"Segmentation Excel downloaded successfully","Gagal membuat Excel":"Failed to create Excel","Library Excel belum termuat — periksa koneksi internet lalu muat ulang halaman":"Excel library not loaded — check your internet connection and reload the page","Belum ada data segmentasi":"No segmentation data yet","⚠ Klik lebih dekat ke alur sungai":"⚠ Click closer to the river channel","⚠ Klik lebih dekat ke alur sungai yang sama dengan hulu":"⚠ Click closer to the same river channel as upstream","⚠ Titik hilir harus berada pada layer sungai yang sama dengan hulu":"⚠ The downstream point must be on the same river layer as upstream","⚠ Tidak ada layer sungai (garis/polygon) yang tampil — upload atau aktifkan SHP sungai dulu":"⚠ No visible river layer (line/polygon) — upload or enable a river SHP first","Pilih titik hulu dulu":"Pick the upstream point first","Selesaikan pemilihan titik dulu (atau tekan Esc)":"Finish picking points first (or press Esc)","Pilih Menurut Atribut":"Select by Attribute","Hanya yang terpilih":"Selected only","Saring baris…":"Filter rows…","Bersihkan pilihan":"Clear selection","Balik pilihan":"Invert selection","Zoom ke terpilih":"Zoom to selected","Tutup tabel":"Close table","Pilihan baru":"New selection","Tambahkan ke pilihan":"Add to selection","Hapus dari pilihan":"Remove from selection","Nilai…":"Value…","mengandung":"contains","diawali":"starts with","kosong (Null)":"is empty (Null)","tidak kosong":"is not empty","Seret untuk ubah tinggi":"Drag to resize","Simpan":"Save","Buka":"Open","Kembali":"Back","Generate Peta":"Generate Map","Proyek":"Project","Analisis":"Analysis","Tampilan":"View","Peta dasar":"Basemap","Setting":"Settings","Bahasa":"Language","Simpan Project…":"Save Project…","Buka Project…":"Open Project…","Berkas":"File","Foto Drone (PNG+PGW)":"Drone Photo (PNG+PGW)","Unggah data":"Upload data","Konversi Format File":"Convert File Format","Konversi":"Convert","Upload Titik (Excel/CSV)…":"Upload Points (Excel/CSV)…","Titik":"Points","Titik Sampling":"Sampling Point","Titik Inlet":"Inlet Point","Titik Outlet":"Outlet Point","Titik Outfall":"Outfall Point","Titik Pantau Hulu":"Upstream Monitoring Point","Titik Pantau Hilir":"Downstream Monitoring Point","Input Manual…":"Manual Input…","Garis":"Line","Poligon":"Polygon","Persegi":"Rectangle","Lingkaran":"Circle","Ukur Jarak":"Measure Distance","Ukur Luas":"Measure Area","Keliling":"Perimeter","Gambar":"Draw","Hapus Semua":"Delete All","Reset Total Garis & Poligon":"Reset All Lines & Polygons","Kelola":"Manage","Segmentasi Sungai…":"River Segmentation…","Sungai":"River","Hillshade + Kontur":"Hillshade + Contours","Label Luas KMZ":"KMZ Area Labels","Peta 3D":"3D Map","Input DMS":"DMS Input","Peta":"Map","Panel samping":"Side panel","Populer":"Popular","Jalan":"Roads","Citra":"Imagery","Medan":"Terrain","Citra & Medan":"Imagery & Terrain","Satelit Esri":"Esri Satellite","Satelit Esri + Label":"Esri Satellite + Labels","Topografi Esri":"Esri Topographic","Topografi (OpenTopoMap)":"Topographic (OpenTopoMap)","Laut & Oseanografi Esri":"Esri Ocean","Laut + Label Esri":"Esri Ocean + Labels","Carto (Tanpa Label)":"Carto (No Labels)","Batas & Tempat Esri":"Esri Boundaries & Places","Bersihkan Peta Dasar":"Clear Basemap","Bersihkan Overlay":"Clear Overlay","Saat Ini":"Current","Tidak ada":"None","Memuat daftar peta dasar…":"Loading basemap list…","Titik Kustom":"Custom Point","Nama Tipe Titik *":"Point Type Name *","Warna Titik":"Point Color","Bentuk Titik":"Point Shape","Batal":"Cancel","Klik Peta untuk Letakkan →":"Click Map to Place →","Upload Titik dari Excel/CSV":"Upload Points from Excel/CSV","Upload file":"Upload file","berisi daftar titik. Kolom nama & koordinat akan":"containing a list of points. Name & coordinate columns will be","dideteksi otomatis":"detected automatically","maupun":"or","akan otomatis dikenali.":"will be recognized automatically.","Drag & drop file Excel/CSV di sini":"Drag & drop an Excel/CSV file here","atau klik untuk pilih file":"or click to choose a file","Import sebagai jenis titik:":"Import as point type:","Pilih semua":"Select all","Nama":"Name","Pilih File Lain":"Choose Another File","Import Titik Terpilih":"Import Selected Points","Peramban":"Browser","Sumber Data":"Data Sources","Urutan gambar":"Drawing order","Proyek SandGIS":"SandGIS Project","Belum ada layer. Tambahkan titik atau gambar di tab Edit, atau unggah data di tab Data.":"No layers yet. Add points or drawings in the Edit tab, or upload data in the Data tab.","Pilih format di tab Data pada ribbon. Panel unggahan akan muncul di sini.":"Choose a format in the Data tab of the ribbon. The upload panel will appear here.","Segmentasi Sungai":"River Segmentation","Klik titik":"Click a point","Hulu":"Upstream","di sungai pada peta":"on the river on the map","HULU":"UPSTREAM","HILIR":"DOWNSTREAM","Referensi / arah penomoran segmen":"Reference / segment numbering direction","Hulu → Hilir":"Upstream → Downstream","Hilir → Hulu":"Downstream → Upstream","Per Panjang (m)":"By Length (m)","Per Jumlah":"By Count","meter/segmen":"meters/segment","Lebar garis (m)":"Line width (m)","Hitung Segmentasi":"Calculate Segmentation","Mulai Ulang":"Restart","Titik di Segmen":"Points in Segment","Download CSV Segmentasi":"Download Segmentation CSV","Cari Lokasi":"Search Location","Tools Pemetaan":"Mapping Tools","Tambah Titik":"Add Points","Gambar di Peta":"Draw on Map","Analisis Sungai":"River Analysis","Lainnya":"More","Legenda Layer SHP":"SHP Layer Legend","— upload SHP untuk melihat legenda —":"— upload SHP to see the legend —","— belum ada titik —":"— no points yet —","Garis & Poligon":"Lines & Polygons","Garis SHP":"Line SHP","Poligon SHP":"Polygon SHP","— belum ada garis/poligon —":"— no lines/polygons yet —","Urutan Tampilan Layer":"Layer Display Order","Atur layer mana yang menutup layer lain. Paling atas = paling depan.":"Set which layer covers another. Top = frontmost.","— belum ada layer SHP/garis/poligon —":"— no SHP/line/polygon layers yet —","Drag & drop file SHP di sini":"Drag & drop SHP files here","Pilih banyak set .shp+.dbf+.prj sekaligus, atau .zip berisi banyak SHP":"Select multiple .shp+.dbf+.prj sets at once, or a .zip containing many SHPs","Geometri campuran otomatis dipisah per tipe":"Mixed geometries are automatically split by type","Tampilkan di Peta":"Show on Map","Layer Aktif":"Active Layers","Hapus Semua Layer SHP":"Delete All SHP Layers","Upload DXF":"Upload DXF","Unggah file CAD":"Upload a CAD file","atau":"or","— pilih zona UTM di bawah kalau file kamu memakai koordinat UTM (meter).":"— choose the UTM zone below if your file uses UTM coordinates (meters).","geografis (Lon/Lat, WGS84)":"geographic (Lon/Lat, WGS84)","Sistem koordinat file DXF":"DXF file coordinate system","Geografis / Lon,Lat (WGS84)":"Geographic / Lon,Lat (WGS84)","UTM Zona Indonesia — Belahan Selatan (S)":"UTM Indonesia Zone — Southern Hemisphere (S)","UTM Zona Indonesia — Belahan Utara (N)":"UTM Indonesia Zone — Northern Hemisphere (N)","Zona UTM (Indonesia: 46–54)":"UTM Zone (Indonesia: 46–54)","Drag & drop file .dxf di sini":"Drag & drop a .dxf file here","Format: AutoCAD DXF (garis, polyline, poligon)":"Format: AutoCAD DXF (lines, polylines, polygons)","Belum dipilih":"Not selected","Layer DXF Aktif":"Active DXF Layers","Hapus Semua Layer DXF":"Delete All DXF Layers","Upload TIF (DEMNAS)":"Upload TIF (DEMNAS)","Unggah file":"Upload file","Catatan: layer TIF tidak ikut tersimpan di file project (.riverload) karena ukurannya besar — perlu diunggah ulang tiap sesi.":"Note: TIF layers are not saved in the project file (.riverload) because they are large — they must be re-uploaded every session.","Memeriksa server lokal...":"Checking local server...","Server lokal belum aktif atau":"The local server is not running, or","lalu pastikan terminal menampilkan":"then make sure the terminal shows",". Jika belum, jalankan":". If not, run","sekali untuk install rasterio.":"once to install rasterio.","Drag & drop file .tif di sini":"Drag & drop a .tif file here","Layer Elevasi Aktif":"Active Elevation Layers","Prioritas Mozaik":"Mosaic Priority","Seret untuk mengatur urutan. Prioritas teratas = menang di area overlap. Klik \"Terapkan\" untuk render mozaik gabungan.":"Drag to reorder. Top priority wins in overlapping areas. Click \"Apply\" to render the combined mosaic.","Lebar blend tepi":"Edge blend width","Terapkan Mozaik":"Apply Mosaic","Hapus Semua Layer TIF":"Delete All TIF Layers","Upload Foto Drone (PNG+PGW)":"Upload Drone Photo (PNG+PGW)","foto drone orthomosaic":"drone orthomosaic photo","yang disimpan sebagai":"saved as","Pilih":"Select","3 file sekaligus":"3 files at once",": file":": the file","(foto warna), file":"(color photo), the file","(georeferensi), dan file":"(georeference), and the file","(proyeksi). Ketiganya biasanya satu folder bersama file .tif.":"(projection). All three are usually in the same folder as the .tif file.","Drag & drop file PNG + PGW (+ PRJ) di sini":"Drag & drop PNG + PGW (+ PRJ) files here","Pilih semua file sekaligus (PNG, PGW, PRJ)":"Select all files at once (PNG, PGW, PRJ)","Opsional (untuk CRS)":"Optional (for CRS)","Tampilkan Foto di Peta":"Show Photo on Map","(Google Earth, paket terkompresi) atau":"(Google Earth, compressed package) or","(XML terbuka)":"(open XML)","Drag & drop file KMZ atau KML di sini":"Drag & drop a KMZ or KML file here","Format: .kmz (Google Earth) atau .kml":"Format: .kmz (Google Earth) or .kml","Layer KMZ Aktif":"Active KMZ Layers","Hapus Semua Layer KMZ":"Delete All KMZ Layers","; layer dengan sistem koordinat lain sebaiknya direproject dulu di QGIS.":"; layers with other coordinate systems should be reprojected in QGIS first.","Drag & drop file .gpkg di sini":"Drag & drop a .gpkg file here","Format: .gpkg (GeoPackage / OGC)":"Format: .gpkg (GeoPackage / OGC)","Pilih Layer yang Dimuat":"Select Layers to Load","Layer GeoPackage Aktif":"Active GeoPackage Layers","Hapus Semua Layer GeoPackage":"Delete All GeoPackage Layers","Memeriksa server...":"Checking server...","Cek":"Check","Server belum aktif.":"Server is not running.","Jalankan":"Run","(ada di folder SandGIS) lalu klik":"(located in the SandGIS folder) then click","di atas.":"above.","Path File / Folder .gdb":".gdb File / Folder Path","Salin path lengkap folder .gdb dari Windows Explorer (klik kanan → Copy as path)":"Copy the full path of the .gdb folder from Windows Explorer (right-click → Copy as path)","Baca Daftar Layer":"Read Layer List","Pilih Layer":"Select Layers","Semua":"All","Hapus":"Delete","Simplifikasi Geometri":"Geometry Simplification","Tanpa simplifikasi":"No simplification","(akurat, berat)":"(accurate, heavy)","Ringan — 5m":"Light — 5m","(direkomendasikan)":"(recommended)","Sedang — 20m":"Medium — 20m","(lebih ringan)":"(lighter)","Agresif — 50m":"Aggressive — 50m","(sangat ringan, untuk preview)":"(very light, for preview)","Menyederhanakan titik geometri — bentuk tetap terjaga, ukuran file jauh lebih kecil. Cocok untuk SHP >50MB.":"Simplifies geometry vertices — shape is preserved, file size is much smaller. Suitable for SHP >50MB.","Download sebagai SHP (.zip)":"Download as SHP (.zip)","Selesai":"Done","Koordinat:":"Coordinates:","DD (Desimal)":"DD (Decimal)","DMM (° ′ desimal)":"DMM (° ′ decimal)","Tambahkan":"Add","Snap ke vertex SHP":"Snap to SHP vertex","Matikan untuk menggambar bebas di dalam/atas area SHP":"Turn off to draw freely inside/over SHP areas","Klik untuk toggle":"Click to toggle","Profil Elevasi":"Elevation Profile","Sumber Elevasi — centang untuk gabungkan (mozaik), urutan = prioritas":"Elevation Source — check to combine (mosaic), order = priority","Jumlah sampel":"Sample count","Hitung":"Calculate","Gerakkan kursor di atas grafik untuk melihat detail":"Move the cursor over the chart to see details","Pratinjau:":"Preview:","Pengaturan Kop Peta":"Map Header Settings","Ukuran Kertas (selalu landscape)":"Paper Size (always landscape)","Custom (atur manual)":"Custom (manual)","Saat dialog cetak terbuka, pilih skala":"When the print dialog opens, choose the scale","sama":"same","— semakin besar lembar pada skala yang sama, semakin luas area yang tercakup (ini wajar, bukan kesalahan hitung).":"— the larger the sheet at the same scale, the larger the area covered (this is normal, not a calculation error).","Skala Manual (1 : ...)":"Manual Scale (1 : ...)","Terapkan":"Apply","Logo Perusahaan":"Company Logo","Judul Peta":"Map Title","Subjudul Peta (opsional)":"Map Subtitle (optional)","Nama Perusahaan":"Company Name","Lokasi Perusahaan":"Company Location","Skala & Peta Situasi terisi otomatis dari titik dan layer SHP yang sudah dibuat.":"Scale & Situation Map are filled automatically from the points and SHP layers you created.","Edit Keterangan":"Edit Legend","Ganti nama yang tampil di legenda, atau sembunyikan baris tertentu — tanpa mengubah nama asli layer/garis/poligon.":"Change the names shown in the legend, or hide specific rows — without changing the original layer/line/polygon names.","Judul kategori area/poligon":"Area/polygon category title","Judul kategori titik":"Point category title","— belum ada titik, garis, poligon, atau SHP —":"— no points, lines, polygons, or SHP yet —","Dasar, Sumber Peta & Catatan":"Basis, Map Sources & Notes","Dasar (1 baris = 1 poin)":"Basis (1 line = 1 point)","Sumber Peta (1 baris = 1 poin)":"Map Sources (1 line = 1 point)","Catatan (1 baris = 1 poin)":"Notes (1 line = 1 point)","Layer SHP di Peta":"SHP Layers on Map","— belum ada layer SHP —":"— no SHP layers yet —","Symbology & Label Titik":"Point Symbology & Labels","Atur tampilan label nama & koordinat per titik. Drag label di peta untuk menggeser posisinya.":"Set the name & coordinate label display per point. Drag labels on the map to move them.","Nama titik":"Point name","Koordinat":"Coordinates","Garis callout":"Callout line","Ukuran font":"Font size","Kotak putih":"White box","Border kotak":"Box border","Format koord.":"Coord. format","Desimal (°)":"Decimal (°)","Reset Posisi Label":"Reset Label Positions","Cetak / Simpan PDF":"Print / Save PDF","Kualitas gambar":"Image quality","Tinggi (~225 DPI)":"High (~225 DPI)","Sangat Tinggi (~300 DPI)":"Very High (~300 DPI)","Maksimal (>500 DPI)":"Maximum (>500 DPI)","Unduh Gambar (PNG)":"Download Image (PNG)","PETA 3D — MODEL ELEVASI":"3D MAP — ELEVATION MODEL","Eksagerasi Vertikal":"Vertical Exaggeration","Skema Warna":"Color Scheme","Hillshade (Abu-abu)":"Hillshade (Gray)","Outline (garis)":"Outline (lines)","Blok Volume (extrude)":"Volume Blocks (extrude)","Kontur Bertingkat (Bench 3D)":"Stepped Contours (3D Bench)","Field Volume (m³)":"Volume Field (m³)","Tutup":"Close","Belum ada data DEM (TIF)":"No DEM data (TIF) yet","Upload TIF Sekarang":"Upload TIF Now","Drag = putar · Scroll = zoom · Klik-kanan drag = geser":"Drag = rotate · Scroll = zoom · Right-click drag = pan","Segmentasi Sungai — QUAL2Kw":"River Segmentation — QUAL2Kw","Layer Sungai (garis)":"River Layer (line)","Panjang Segmen":"Segment Length","meter":"meters","Arah Penomoran":"Numbering Direction","Dari titik awal garis (Hulu → Hilir jika garis digambar searah aliran)":"From the line start (Upstream → Downstream if the line is drawn in the flow direction)","Dari titik akhir garis (dibalik)":"From the line end (reversed)","Prefiks Nama Reach":"Reach Name Prefix","Proses Segmentasi":"Run Segmentation","Hasil —":"Result —","Titik SHP":"Points SHP","Hapus dari Peta":"Remove from Map","Panjang (m)":"Length (m)","Kumulatif Hulu (m)":"Cumulative from Upstream (m)","Titik Awal (Lat, Lng)":"Start Point (Lat, Lng)","Titik Akhir (Lat, Lng)":"End Point (Lat, Lng)","Tabel Atribut":"Attribute Table","Tabel":"Table","Label di Peta":"Labels on Map","Dimensi Persegi — atau klik peta manual":"Rectangle Dimensions — or click the map manually","Panjang (E–W)":"Length (E–W)","Lebar (N–S)":"Width (N–S)","Buat (Enter)":"Create (Enter)","Radius/Diameter Lingkaran — atau klik peta manual":"Circle Radius/Diameter — or click the map manually","Nilai":"Value","Konversi file spasial antar format — semua proses di browser":"Convert spatial files between formats — all processing happens in the browser","Klik atau drag & drop file di sini":"Click or drag & drop a file here","Pilih Format Output":"Choose Output Format","Simpan seluruh project (titik, garis, poligon, layer SHP/DXF/KMZ) ke file .sandgis":"Save the entire project (points, lines, polygons, SHP/DXF/KMZ layers) to a .sandgis file","Buka file project .sandgis":"Open a .sandgis project file","Urungkan (Ctrl+Z)":"Undo (Ctrl+Z)","Ulangi (Ctrl+Y)":"Redo (Ctrl+Y)","Ciutkan ribbon":"Collapse ribbon","Bentangkan ribbon":"Expand ribbon","Cari perintah":"Search commands","Perintah tidak ditemukan":"No commands found","Pakai ini kalau garis/poligon lama masih muncul di Generate Peta walau sudah dihapus":"Use this if old lines/polygons still appear in Generate Map even after being deleted","Hapus peta dasar dari peta":"Remove the basemap from the map","Hapus semua overlay":"Remove all overlays","Overlay label":"Label overlay","Overlay garis jalan (Esri Transportasi)":"Road line overlay (Esri Transportation)","Peta dasar lainnya":"Other basemaps","cth: Titik Kontrol, BM-01, IPA Intake…":"e.g. Control Point, BM-01, Intake WTP…","Tutup panel":"Close panel","Filter layer":"Filter layers","Nama sungai / kota...":"River / city name...","Download koordinat semua titik sebagai CSV (bisa dibuka di Excel)":"Download all point coordinates as CSV (opens in Excel)","Download semua Garis sebagai SHP":"Download all Lines as SHP","Download semua Poligon sebagai SHP":"Download all Polygons as SHP","Download koordinat semua Garis & Poligon sebagai CSV (bisa dibuka di Excel)":"Download all Line & Polygon coordinates as CSV (opens in Excel)","Download semua Garis & Poligon sebagai DXF (bisa dibuka di AutoCAD/QGIS/Civil 3D)":"Download all Lines & Polygons as DXF (opens in AutoCAD/QGIS/Civil 3D)","Cek ulang":"Re-check","Hitung hillshade dari mozaik — hasilkan pencahayaan konsisten tanpa batas antar layer":"Compute hillshade from the mosaic — consistent lighting with no seams between layers","Contoh: C:\\Data\\Peta\\kawasan.gdb":"Example: C:\\Data\\Maps\\area.gdb","Nama titik (opsional)…":"Point name (optional)…","Format koordinat input":"Input coordinate format","Lintang (desimal, koma) — negatif = Selatan":"Latitude (decimal, comma) — negative = South","Bujur (desimal, koma) — positif = Timur":"Longitude (decimal, comma) — positive = East","Cari layer, tempat, lintang/bujur…":"Search layer, place, lat/lng…","Cari layer, tempat, atau koordinat":"Search layer, place, or coordinate","Skala peta":"Map scale","Tampilkan/sembunyikan sidebar":"Show/hide sidebar","Geser untuk zoom in/out pratinjau":"Drag to zoom the preview in/out","Auto-fit ke layar":"Auto-fit to screen","Nama Direktur":"Director Name","Jabatan":"Position","Nama Tenaga Ahli":"Expert Name","Lebar (mm)":"Width (mm)","Tinggi (mm)":"Height (mm)","Contoh: 5000":"Example: 5000","Contoh: Peta Pemantauan Kualitas Air Sungai":"Example: River Water Quality Monitoring Map","Contoh: PT Nama Perusahaan":"Example: Company Name Ltd","Contoh: Kecamatan ..., Kabupaten ..., Provinsi ...":"Example: District ..., Regency ..., Province ...","Contoh: Area Infrastruktur":"Example: Infrastructure Area","Contoh: Titik Penaatan":"Example: Compliance Point","Contoh: R (menghasilkan R1, R2, R3…)":"Example: R (produces R1, R2, R3…)","Cari nilai…":"Search value…","mis. 100":"e.g. 100","mis. 50":"e.g. 50","Belum ada titik / layer SHP":"No points / SHP layers yet","Belum ada layer":"No layers yet","Ubah nama":"Rename","Klik utk ubah warna":"Click to change color","Tampilkan/Sembunyikan di peta":"Show/Hide on map","Naikkan (tampilkan di atas)":"Move up (show on top)","Turunkan (tampilkan di bawah)":"Move down (show below)","Lihat koordinat":"View coordinates","Gaya & properti tampilan":"Style & display properties","Edit titik — geser, tambah, atau hapus titik poligon/garis":"Edit vertices — move, add, or delete polygon/line vertices","Tampilkan/sembunyikan nama di peta":"Show/hide name on map","berkoordinat (mis. hasil digitasi AutoCAD/QGIS) untuk ditampilkan sebagai layer garis/poligon di peta. Koordinat DXF harus sudah dalam sistem":"with coordinates (e.g. digitized in AutoCAD/QGIS) to display as line/polygon layers on the map. DXF coordinates must already be in a","GeoTIFF — misalnya DEM dari BIG DEMNAS (tanhair.big.go.id) — untuk ditampilkan sebagai layer elevasi di peta. Proyeksi WGS84 (EPSG:4326) paling kompatibel; file besar mungkin butuh waktu lebih lama.":"GeoTIFF — e.g. DEM from BIG DEMNAS (tanhair.big.go.id) — to display as an elevation layer on the map. WGS84 (EPSG:4326) is most compatible; large files may take longer.","belum terinstall — file TIF besar akan diproses di browser (lebih lambat & bisa berat). Untuk file besar (>150MB, termasuk file ~1,4GB), jalankan":"is not installed — large TIF files will be processed in the browser (slower & may be heavy). For large files (>150MB, including ~1.4GB files), run","(XML terbuka) untuk ditampilkan sebagai layer di peta. Titik, garis, dan poligon dari Placemark KML akan dirender otomatis. Koordinat menggunakan":"(open XML) to display as a layer on the map. Points, lines, and polygons from KML Placemarks are rendered automatically. Coordinates use","(GeoPackage — SQLite berisi banyak layer geospasial) untuk ditampilkan sebagai layer di peta. Setiap tabel/layer di dalam GeoPackage akan dimuat terpisah. Koordinat sumber diasumsikan":"(GeoPackage — SQLite containing many geospatial layers) to display as layers on the map. Each table/layer in the GeoPackage is loaded separately. Source coordinates are assumed to be","Jika beberapa sumber dicentang & area-nya tumpang tindih, sumber dengan prioritas tertinggi (nomor 1) dipakai duluan; sumber di bawahnya jadi fallback untuk area yang tidak tercakup.":"If several sources are checked and their areas overlap, the highest-priority source (number 1) is used first; sources below it act as a fallback for uncovered areas.","Sudah terisi teks contoh secara otomatis — silakan edit sesuai proyek Anda. Satu baris = satu poin bernomor. Kosongkan semua baris untuk menyembunyikan bagian tersebut di kop peta.":"Example text is filled in automatically — edit it to fit your project. One line = one numbered point. Clear all lines to hide that section in the map header.","Mengunduh peta + kop persis seperti tampilan pratinjau saat ini — tanpa render ulang. Resolusi lebih tinggi = file lebih besar & proses lebih lama.":"Downloads the map + header exactly as in the current preview — no re-render. Higher resolution = larger file & longer processing.","Pilih layer garis sungai (dari SHP yang diupload atau garis manual), tentukan panjang tiap reach/segmen, lalu proses. Hasil berupa titik-titik batas segmen sepanjang alur beserta tabel jarak — siap dipakai sebagai dasar input reach pada QUAL2Kw.":"Choose a river line layer (from an uploaded SHP or a manual line), set the length of each reach/segment, then process. The result is segment boundary points along the channel plus a distance table — ready to use as the basis for reach input in QUAL2Kw.","Centang kolom yang ingin muncul sebagai label di peta. Setiap kolom bisa diatur ukuran, warna, dan ketebalannya secara terpisah.":"Check the columns you want to show as labels on the map. Each column can have its own size, color, and weight.","Upload file GeoTIFF (mis. DEMNAS) lewat tombol \"🏔️ Upload TIF\" terlebih dulu, lalu buka Peta 3D lagi.":"Upload a GeoTIFF file (e.g. DEMNAS) using the \"🏔️ Upload TIF\" button first, then open the 3D Map again.","(bukan \"Fit to page\") agar skala peta tetap akurat. Bandingkan dgn peta tim GIS kamu pakai ukuran kertas yang":"(not \"Fit to page\") so the map scale stays accurate. Compare with your GIS team's map only if it uses the same paper size","Contoh: Persetujuan Teknis Pemenuhan Baku Mutu Air Limbah ...":"Example: Technical Approval for Wastewater Quality Standard Compliance ...","dari header (mis. \"Keterangan\", \"Longitude\", \"Latitude\"), dan format koordinat":"from the header (e.g. \"Keterangan\", \"Longitude\", \"Latitude\"), and coordinate formats"}, P=[["^Dari hulu \\(m\\)$","From upstream (m)"],["^Sampai hulu \\(m\\)$","To upstream (m)"],["^Dari hilir \\(m\\)$","From downstream (m)"],["^Sampai hilir \\(m\\)$","To downstream (m)"],["^Detail Tiap Segmen — Referensi: Hulu → Hilir$","Segment Details — Reference: Upstream → Downstream"],["^Detail Tiap Segmen — Referensi: Hilir → Hulu$","Segment Details — Reference: Downstream → Upstream"],["^✓ (\\d+) segmen · (.+) m total$","✓ $1 segments · $2 m total"],["^(\\d+) dari (\\d+) terpilih$","$1 of $2 selected"],["^Peta dasar aktif: (.+)$","Active basemap: $1"],["^Peta dasar (.+)$","Basemap $1"],["^(\\d+) titik · (.+)$","$1 points · $2"],["^✓ \"(.+)\" disimpan \\((.+)\\) — atur warna/gaya di panel 📐 Garis & Poligon$","✓ \"$1\" saved ($2) — adjust color/style in the 📐 Lines & Polygons panel"],["^Peta belum terbuka — buka tab Pemetaan dulu$","Map is not open yet — open the Mapping tab first"],["^⚠ Belum ada hasil segmentasi$","⚠ No segmentation result yet"],["^⏳ Menghitung hillshade\\.\\.\\.$","⏳ Computing hillshade..."],["^Pilih minimal satu layer$","Select at least one layer"],["^🗑 Titik dihapus$","🗑 Point deleted"],["^📏 Total jarak: (.+)$","📏 Total distance: $1"],["^📋 Objek disalin — tekan Ctrl\\+V atau tombol Paste untuk menempel$","📋 Object copied — press Ctrl+V or the Paste button to paste"],["^＋ Titik baru ditambahkan$","＋ New point added"],["^✓ Objek dipindahkan$","✓ Object moved"],["^✅ Project berhasil disimpan$","✅ Project saved successfully"],["^✅ Gambar peta berhasil diunduh$","✅ Map image downloaded successfully"],["^✅ Data diekspor ke CSV$","✅ Data exported to CSV"],["^✏ Atribut disimpan$","✏ Attributes saved"],["^✓ Hillshade dihitung dari mozaik gabungan$","✓ Hillshade computed from the combined mosaic"],["^✓ Foto drone berhasil ditampilkan di peta$","✓ Drone photo displayed on the map"],["^✅ Tabel reach diekspor ke CSV$","✅ Reach table exported to CSV"],["^✅ Koordinat garis & poligon diekspor ke CSV$","✅ Line & polygon coordinates exported to CSV"],["^✓ Semua titik, alur, garis & poligon dihapus$","✓ All points, rivers, lines & polygons deleted"]].map(function(p){return [new RegExp(p[0]),p[1]];});
-  D["Buat Kolam"]="Create Pond"; D["Kolam"]="Pond"; D["Titik Pantau Hulu"]="Upstream Point"; D["Titik Pantau Hilir"]="Downstream Point"; D["Reset Total Garis & Poligon"]="Reset Shapes";
+  D["Buat Kolam"]="Create Pond"; D["Kolam"]="Pond"; D["Aliran"]="Flow"; D["Aliran Air"]="Water Flow"; D["Titik Pantau Hulu"]="Upstream Point"; D["Titik Pantau Hilir"]="Downstream Point"; D["Reset Total Garis & Poligon"]="Reset Shapes";
   D["Riwayat"]="History"; D["Lihat koordinat & boundary…"]="View coordinates & boundary…"; D["Zoom ke fitur"]="Zoom to feature"; D["Duplikat peta"]="Duplicate map"; D["Duplikat layout"]="Duplicate layout"; D["Ubah nama"]="Rename"; D["Hapus peta"]="Delete map"; D["Tutup layout"]="Close layout"; D["Koordinat"]="Coordinates"; D["Salin koordinat (DD)"]="Copy coordinates (DD)"; D["Salin koordinat (UTM)"]="Copy coordinates (UTM)"; D["Tambah titik di sini"]="Add point here"; D["Pusatkan peta di sini"]="Center map here"; D["Perbesar di sini"]="Zoom in here"; D["Perkecil"]="Zoom out"; D["Zoom ke semua titik"]="Zoom to all points"; D["Buka di Google Maps"]="Open in Google Maps"; D["Edit titik…"]="Edit point…"; D["Ubah bentuk"]="Change shape"; D["Ubah warna"]="Change color"; D["Zoom ke titik"]="Zoom to point"; D["Hapus titik"]="Delete point"; D["Edit properti…"]="Edit properties…"; D["Edit titik sudut"]="Edit vertices"; D["Profil elevasi"]="Elevation profile"; D["Zoom ke objek"]="Zoom to object"; D["Hapus objek"]="Delete object"; D["Garis"]="Line"; D["Poligon"]="Polygon"; D["Ukur Jarak"]="Distance"; D["Ukur Luas"]="Area"; D["Edit Geometri"]="Edit Shape"; D["Input Manual…"]="Manual"; D["Input Manual..."]="Manual"; D["Belum tersimpan"]="Unsaved changes"; D["Menyimpan"]="Saving"; D["Tersimpan"]="Saved";
   var lang='id'; try{lang=localStorage.getItem('sg_lang')==='en'?'en':'id';}catch(e){}
   var PRE=/^[^\p{L}\p{N}"'“(]+/u;
@@ -45586,6 +45690,216 @@ var SGI_MAP = {
 
 </script>
 <style id="sg-v68z24-rain-css">#t3d-top .t3d-ib.on{color:#4fb4ff;background:#1c232d;border-color:#2b4a6b}#t3d-rain-info{padding:6px 8px;margin:6px 0 2px;border:1px solid var(--b);border-radius:6px;line-height:1.55}#t3d-rain-dxf{width:100%;margin:4px 0 2px;padding:5px 8px}</style>
+<style id="sg-rain-ui-z56">
+#t3d-rain-box .t3d-rl{display:flex;align-items:baseline;justify-content:space-between;margin:8px 0 0;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
+#t3d-rain-box .t3d-rl em{font-style:normal;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mu)}
+#t3d-rain-box .t3d-rpre{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:4px 0 4px}
+#t3d-rain-box .t3d-rpre button{padding:0 2px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#t3d-rain-box .t3d-rpre button[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+#t3d-rain-box .t3d-rpre button:focus-visible,#t3d-rain-pause:focus-visible{outline:2px solid #fff;outline-offset:-3px;position:relative;z-index:1}
+#t3d-rain-box .t3d-pdesc{min-height:30px;margin:0 0 6px}
+#t3d-rain-box .t3d-f b{width:84px;text-align:right;white-space:nowrap}
+#t3d-rain-box .t3d-f span{flex:0 0 70px}
+#t3d-rain-pause{width:100%;margin:6px 0 2px}
+#t3d-rain-pause[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#fff}
+</style>
+
+<style id="sg-polish-z49">
+/* ═══ v6.8z49 — Penyempurnaan tampilan (minimalis · profesional · stabil) ═══
+   Hanya CSS: tidak mengubah struktur, ID, ukuran tata letak, atau logika. */
+html{--sg-ease:cubic-bezier(.2,.7,.2,1);--sg-ring:0 0 0 3px var(--sg3);--sg-r1:6px;--sg-r2:8px;--sg-sh1:0 1px 2px rgba(15,40,25,.06);--sg-sh2:0 6px 20px rgba(15,40,25,.14)}
+html[data-theme="dark"]{--sg-sh1:0 1px 2px rgba(0,0,0,.35);--sg-sh2:0 8px 24px rgba(0,0,0,.5)}
+html body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;text-size-adjust:100%}
+::selection{background:var(--sg3);color:var(--txt)}
+
+/* Scrollbar tipis, halus, muncul jelas saat disorot */
+*{scrollbar-width:thin;scrollbar-color:var(--rg-line,#c3d3c8) transparent}
+html body ::-webkit-scrollbar{width:8px;height:8px}
+html body ::-webkit-scrollbar-track{background:transparent}
+html body ::-webkit-scrollbar-thumb{background:var(--rg-line,#c3d3c8);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+html body ::-webkit-scrollbar-thumb:hover{background:var(--mute);background-clip:padding-box;border:2px solid transparent}
+
+/* Fokus keyboard konsisten (tidak muncul saat klik mouse) */
+html body :focus{outline:none}
+html body :focus-visible{outline:2px solid var(--sg);outline-offset:2px}
+html body input:focus-visible,html body select:focus-visible,html body textarea:focus-visible{outline:none;border-color:var(--sg)!important;box-shadow:var(--sg-ring)}
+
+/* Transisi halus hanya pada properti murah (tanpa layout) */
+html body button,html body .btn,html body .sg-btn,html body .rg-tab,html body #rg-ribbon .sg-item,html body input,html body select,html body textarea{transition:background-color .14s var(--sg-ease),border-color .14s var(--sg-ease),color .14s var(--sg-ease),box-shadow .14s var(--sg-ease),opacity .14s var(--sg-ease)}
+html body button:not(:disabled):active,html body .btn:active{transform:translateY(.5px)}
+html body button:disabled,html body .btn[disabled],html body input:disabled,html body select:disabled{opacity:.5;cursor:not-allowed}
+
+/* Bilah atas */
+html body #sg-bar{border-bottom:1px solid var(--rg-line);box-shadow:var(--sg-sh1)}
+html body #sg-bar .sg-btn{border-radius:var(--sg-r1)}
+html body #sg-bar .sg-btn:hover{background:var(--sg3)}
+html body #sg-bar #sg-gen{border-radius:var(--sg-r2);font-weight:600;letter-spacing:.01em;box-shadow:var(--sg-sh1)}
+html body #rg-search input{border-radius:999px;transition:border-color .14s,box-shadow .14s}
+html body #rg-search input:focus{border-color:var(--sg);box-shadow:var(--sg-ring)}
+html body #rg-results{border-radius:var(--sg-r2);box-shadow:var(--sg-sh2)}
+
+/* Ribbon */
+html body #rg-ribbon{box-shadow:inset 0 -1px 0 var(--rg-line)}
+html body .rg-tab{font-weight:500;letter-spacing:.005em;border-bottom-width:2px;border-radius:6px 6px 0 0}
+html body .rg-tab:hover{background:var(--sg3)}
+html body .rg-tab[aria-selected=true]{font-weight:600;background:transparent}
+html body .rg-tab.rg-file{border-radius:var(--sg-r1);font-weight:600;box-shadow:var(--sg-sh1)}
+html body .rg-tab.rg-file:hover{filter:brightness(1.08);background:var(--sg)}
+html body .rg-g{padding:0 8px}
+html body .rg-gn{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);opacity:.85}
+html body #rg-ribbon .sg-item{border-radius:var(--sg-r2)}
+html body #rg-ribbon .sg-item:hover{background:var(--sg3)}
+html body #rg-ribbon .sg-item.sg-mode-active{border-radius:var(--sg-r2);box-shadow:inset 0 -2px 0 var(--sg)}
+
+/* Kartu, panel & input */
+html body .card,html body .sg-pw .card,html body .sg-slot .card{border-radius:var(--sg-r2)!important;box-shadow:var(--sg-sh1)!important}
+html body .btn,html body .finput,html body input[type=text],html body input[type=number],html body input[type=search],html body select,html body textarea{border-radius:var(--sg-r1)}
+html body select,html body input[type=text],html body input[type=number],html body input[type=search]{border:1px solid var(--brd)}
+html body select:hover,html body input[type=text]:hover,html body input[type=number]:hover{border-color:var(--mute)}
+html body input[type=range]{cursor:pointer}
+html body input[type=checkbox],html body input[type=radio]{cursor:pointer}
+
+/* Peta: kontrol, popup, toast */
+html body .leaflet-bar{border-radius:var(--sg-r2)!important;overflow:hidden;box-shadow:var(--sg-sh1)!important}
+html body .leaflet-bar a{transition:background-color .14s}
+html body .leaflet-bar a:hover{background:var(--sg3)!important}
+html body .leaflet-popup-content-wrapper{border-radius:10px;box-shadow:var(--sg-sh2)}
+html body .leaflet-popup-tip{box-shadow:none}
+html body .leaflet-control-attribution{border-radius:6px 0 0 0;font-size:10px}
+html body #sg-toast .sg-t,html body .sg-t{border-radius:var(--sg-r2);box-shadow:var(--sg-sh2)}
+
+/* Dialog */
+html body #sg-th-card,html body .sg6-box,html body .sg-modal-card{border-radius:12px}
+html body #sg-th-card button.th-b,html body #sg-th-card button.th-pri{border-radius:var(--sg-r1)}
+
+/* Aksesibilitas gerak */
+@media (prefers-reduced-motion:reduce){html body *,html body *::before,html body *::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
+</style>
+<style id="sg-design-z50">
+/* ═══ v6.8z50 — Desain ulang visual (hasil design-system skill UI/UX Pro Max) ═══
+   Arah: Minimalism & Swiss + App Shell. Netral slate bersih, satu aksen teal, kontras ≥4.5:1,
+   hierarki tipografi jelas. Hanya CSS — struktur, ID & logika tidak diubah. */
+html[data-theme="light"]{
+  --bg:#F1F5F9!important;--bg2:#E8EEF4!important;--panel:#FFFFFF!important;--card:#FFFFFF!important;--card2:#F1F5F9!important;
+  --brd:#D5DEE8!important;--brd2:#E6ECF2!important;--txt:#0F172A!important;--txt2:#475569!important;--mute:#64748B!important;--inp:#FFFFFF!important;
+  --sg:#0F766E!important;--sg2:#14B8A6!important;--sg3:rgba(15,118,110,.09)!important;--accent:#0F766E!important;--accent2:#14B8A6!important;--accent-fg:#FFFFFF!important;
+  --rg-chrome:#F8FAFC!important;--rg-line:#E2E8F0!important;--sg-amber:#EA580C;
+  --shd:0 6px 20px rgba(15,23,42,.10)!important}
+html[data-theme="dark"]{
+  --bg:#0B1220!important;--bg2:#0F1829!important;--panel:#111B2E!important;--card:#111B2E!important;--card2:#172238!important;
+  --brd:#243350!important;--brd2:#1B2942!important;--txt:#E6EDF7!important;--txt2:#9FB0C8!important;--mute:#7F91AB!important;--inp:#0B1220!important;
+  --sg:#2DD4BF!important;--sg2:#5EEAD4!important;--sg3:rgba(45,212,191,.13)!important;--accent:#2DD4BF!important;--accent2:#5EEAD4!important;--accent-fg:#04201C!important;
+  --rg-chrome:#0F1829!important;--rg-line:#1F2D47!important;--sg-amber:#FB923C;
+  --shd:0 8px 24px rgba(0,0,0,.5)!important}
+html{--sg-sh1:0 1px 2px rgba(15,23,42,.06)}
+
+/* Bilah atas */
+html body #sg-bar{background:var(--card)!important;border-bottom:1px solid var(--rg-line)}
+html body .sg-name{font-weight:700;letter-spacing:-.01em;font-size:14px}
+html body #sg-bar #sg-gen{background:var(--sg)!important;color:var(--accent-fg)!important;border-radius:8px;font-weight:600;box-shadow:var(--sg-sh1)}
+html body #sg-bar #sg-gen:hover{filter:brightness(1.08)}
+html body #rg-search input{background:var(--rg-chrome);border-color:var(--rg-line);height:30px}
+html body #rg-search input::placeholder{color:var(--mute)}
+
+/* Tab ribbon: gaya "pill" lembut, satu aksen */
+html body #rg-tabs{padding:6px 10px 0;gap:2px}
+html body #sg-bar .rg-tab,html body .rg-tab{border-bottom:0!important;border-radius:6px;padding:6px 12px;margin-bottom:6px;color:var(--txt2);font-weight:500;font-size:12.5px}
+html body #sg-bar .rg-tab:hover,html body .rg-tab:hover{background:var(--sg3);color:var(--txt)}
+html body #sg-bar .rg-tab[aria-selected=true],html body #rg-tabs .rg-tab[aria-selected=true],html body .rg-tab[aria-selected=true]{background:var(--sg3)!important;color:var(--sg)!important;font-weight:600;border-bottom:0!important;border-top-color:transparent}
+html body #sg-bar .rg-tab.rg-file,html body .rg-tab.rg-file{background:var(--sg);color:var(--accent-fg);margin-right:8px;padding:6px 14px}
+html body #sg-bar .rg-tab.rg-file[aria-selected=true],html body #sg-bar .rg-tab.rg-file:hover{background:var(--sg)!important;color:var(--accent-fg)!important;filter:brightness(1.06)}
+
+/* Panel ribbon: permukaan putih bersih, ikon slate → teal saat disorot */
+html body #rg-ribbon{background:var(--rg-chrome);border-bottom:1px solid var(--rg-line);box-shadow:none}
+html body .rg-panel{background:var(--card);border-top:1px solid var(--rg-line);padding:8px 10px}
+html body .rg-g{border-right:1px solid var(--rg-line);padding:0 10px}
+html body .rg-gn{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);opacity:1;padding-top:4px}
+html body #rg-ribbon .sg-item{color:var(--txt);border-radius:8px;font-size:11.5px;font-weight:500}
+html body #rg-ribbon .sg-ico{color:var(--txt2)}
+html body #rg-ribbon .sg-item:hover{background:var(--sg3)}
+html body #rg-ribbon .sg-item:hover .sg-ico{color:var(--sg)}
+html body #rg-ribbon .sg-item.sg-mode-active{background:var(--sg3);box-shadow:inset 0 -2px 0 var(--sg-amber);color:var(--txt)}
+html body #rg-ribbon .sg-item.sg-mode-active .sg-ico{color:var(--sg-amber)}
+
+/* Tab dokumen (Peta 1 / Layout) */
+html body #sg-mm-bar{background:var(--rg-chrome);border-bottom:1px solid var(--rg-line)}
+html body #sg-mm-bar .sg-mm-tab{border-radius:8px 8px 0 0;color:var(--txt2);font-weight:500;transition:background-color .14s,color .14s}
+html body #sg-mm-bar .sg-mm-tab:hover{background:var(--sg3);color:var(--txt)}
+html body #sg-mm-bar .sg-mm-tab.on{background:var(--card);color:var(--txt);font-weight:600;box-shadow:inset 0 2px 0 var(--sg)}
+
+/* Panel kiri */
+html body #sg-sb{background:var(--card);border-right:1px solid var(--rg-line)}
+html body #rg-sbtabs{border-bottom:1px solid var(--rg-line)}
+html body .rg-sbtab{color:var(--txt2);font-weight:500;font-size:12.5px;border-bottom:2px solid transparent;transition:color .14s,border-color .14s}
+html body .rg-sbtab:hover{color:var(--txt)}
+html body #sg-sb .rg-sbtab[aria-selected=true],html body .rg-sbtab[aria-selected=true]{color:var(--sg)!important;border-bottom-color:var(--sg)!important;font-weight:600}
+html body .rg-lhead{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+html body #rg-tree .rg-row{border-radius:6px;transition:background-color .12s}
+html body #rg-tree .rg-row:hover{background:var(--sg3)}
+html body .rg-name{font-weight:500}
+html body .rg-row.rg-root .rg-name{font-weight:700}
+
+/* Dasar panel: zoom, snap, ortho */
+html body #rg-sbfoot{background:var(--rg-chrome);border-top:1px solid var(--rg-line)}
+html body #sg-snap-btn,html body #sg-ortho-btn{border-radius:8px;font-weight:600;letter-spacing:.02em}
+html body #sg-snap-btn.sg-snap-on{background:var(--sg3);color:var(--sg);border-color:var(--sg)}
+html body .sg-zoom-lbl{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+
+/* Angka rata: koordinat, zoom, skala */
+html body #peta-coord-bar,html body .sg-zoom-lbl+*,html body table td,html body table th{font-variant-numeric:tabular-nums}
+html body #peta-coord-bar{background:var(--rg-chrome);border-top:1px solid var(--rg-line);color:var(--txt2)}
+
+/* Kontrol peta */
+html body .leaflet-bar{border:1px solid var(--rg-line)!important}
+html body .leaflet-bar a{background:var(--card)!important;color:var(--txt)!important;border-bottom:1px solid var(--rg-line)!important}
+html body .leaflet-bar a:last-child{border-bottom:0!important}
+html body .leaflet-bar a:hover{background:var(--sg3)!important;color:var(--sg)!important}
+</style>
+<style id="sg-antislop-z51">
+/* ═══ v6.8z51 — Finishing mengikuti antislop-ui (CSS saja) ═══
+   Alasan tiap keputusan (R-31):
+   · Kontras: --mute terang digelapkan ke #5A6B82 agar teks sekunder ≥4.5:1 di atas latar #F1F5F9 (R-25).
+   · Satu aksen teal = identitas & status aktif; oranye HANYA untuk alat gambar yang sedang aktif (satu momen kunci).
+   · Garis datum 2px (teal) = motif identitas: penanda aktif yang sama di tab ribbon, tab dokumen, tab panel, baris layer.
+   · Tanpa glow, tanpa glass, bayangan hanya pada popup/menu (elevasi nyata) (R-10/12/13).
+   · Semua kontrol interaktif: cursor pointer, hover/active/disabled berbeda bentuk, fokus keyboard terlihat (R-32/R-39). */
+html[data-theme="light"]{--mute:#5A6B82!important}
+
+/* R-39: kursor & status */
+html body button:not(:disabled),html body [role=button]:not([aria-disabled=true]),html body [role=tab],html body summary,html body select:not(:disabled),
+html body label[for],html body input[type=checkbox]:not(:disabled),html body input[type=radio]:not(:disabled),html body input[type=range]:not(:disabled),
+html body .rg-row,html body #rg-ribbon .sg-item,html body .sg-mm-tab,html body a[href]{cursor:pointer}
+html body button:disabled,html body [aria-disabled=true],html body #rg-ribbon .sg-item.disabled{cursor:not-allowed}
+
+/* Garis datum: penanda aktif seragam */
+html body #sg-mm-bar .sg-mm-tab.on{box-shadow:inset 0 2px 0 var(--sg)}
+html body #rg-tree .rg-row.sel,html body #rg-tree .rg-row[aria-selected=true]{background:var(--sg3);box-shadow:inset 2px 0 0 var(--sg)}
+html body #rg-tree .rg-row.sel .rg-name,html body #rg-tree .rg-row[aria-selected=true] .rg-name{color:var(--txt);font-weight:600}
+
+/* Ribbon: tekan terasa, fokus keyboard jelas di permukaan putih maupun gelap */
+html body #rg-ribbon .sg-item:active{background:var(--sg3);transform:translateY(.5px)}
+html body #rg-ribbon .sg-item:focus-visible,html body .rg-tab:focus-visible,html body .rg-sbtab:focus-visible,html body #sg-mm-bar .sg-mm-tab:focus-visible{outline:2px solid var(--sg);outline-offset:-2px;border-radius:8px}
+html body #rg-ribbon .sg-item.disabled,html body #rg-ribbon .sg-item[aria-disabled=true]{opacity:.45}
+
+/* Placeholder terbaca (≥4.5:1) tapi tetap jelas bukan isi */
+html body input::placeholder,html body textarea::placeholder{color:var(--mute);opacity:1}
+html body input:disabled,html body select:disabled,html body textarea:disabled{background:var(--card2);color:var(--mute)}
+
+/* Elevasi hanya untuk lapisan melayang (menu, popup, dropdown); permukaan lain datar */
+html body .rl-dd,html body #rg-results,html body .leaflet-popup-content-wrapper{box-shadow:var(--shd)}
+html body .card,html body .sg-pw .card,html body .sg-slot .card{box-shadow:none!important}
+html body .leaflet-bar{box-shadow:none!important}
+html body #sg-bar #sg-gen{box-shadow:none}
+html body .rg-tab.rg-file{box-shadow:none}
+
+/* Teks panjang tidak menabrak: nama layer terpotong rapi dengan ellipsis */
+html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* R-03: di layar sempit tombol Generate tidak boleh terpotong, label disembunyikan, ikon tetap (nama aksesibel dari teks span tetap ada di DOM) */
+@media (max-width:520px){html body #sg-bar #sg-gen span{display:none}html body #sg-bar #sg-gen svg{width:16px!important;height:16px!important;flex:none}html body #sg-bar #sg-gen{padding:0 10px!important;min-width:36px!important;width:auto!important}}
+</style>
+
+
+
 <script id="sg-v68z24-rain">
 /* ═══ v6.8z24 — ANIMASI HUJAN 3D Medan berbasis HIDROLOGI ═══
    Perubahan besar dari v6.8z23 (tetes acak yang mati di lereng landai):
@@ -45616,7 +45930,18 @@ var SGI_MAP = {
   var INSTCAP = PMAX * (K + 1) + RMAX * RSEG;
   var LEAN = 0.2, LX = Math.cos(0.6) * LEAN, LY = Math.sin(0.6) * LEAN;   /* kemiringan jatuh tetes (angin ringan) */
   var R = window._t3dRain = { on:false, map:null, I:40, grid:null, P:null, rp:null, sig:'', t0:0, frame:0, tries:0, msg:false, err:null,
-                              clock:0, tt:0, showPond:true, showNet:true, markers:[], netArr:null, cv:null, tU:0, tF:0, pondKey:'' };
+                              clock:0, tt:0, showPond:true, showNet:true, markers:[], netArr:null, cv:null, tU:0, tF:0, pondKey:'',
+                              preset:'alami', wind:25, atm:30, air:true, paused:false, q:1, ema:0, gc:0, cT:0, dtF:0, cinit:false };
+  /* v6.8z56: gaya tampilan (preset). I = curah hujan, wind/atm = 0–100, air = garis hujan di udara (visual saja). */
+  var PRESETS = {
+    gerimis:  { I:14, wind:8,  atm:14, air:true,  d:'Tetes jarang dan halus, hampir tanpa angin. Relief tetap terbaca jelas.' },
+    alami:    { I:40, wind:25, atm:30, air:true,  d:'Hujan sedang dengan sedikit angin dan kabut tipis. Pilihan umum.' },
+    deras:    { I:70, wind:40, atm:48, air:true,  d:'Garis hujan rapat dan panjang, kabut lebih pekat.' },
+    badai:    { I:96, wind:85, atm:68, air:true,  d:'Hujan lebat, angin kencang dengan hembusan, pandangan jauh meredup.' },
+    analisis: { I:50, wind:0,  atm:0,  air:false, d:'Tanpa efek udara dan kabut. Hanya tetes permukaan, alur, dan genangan untuk dibaca.' }
+  };
+  var CM = MOBILE ? 320 : 720, CX = F(CM), CY = F(CM), CR = F(CM), CL = new Uint8Array(CM), SMAX = 40;
+  R.sp = { x:F(SMAX), y:F(SMAX), age:F(SMAX), n:0 }; R.sp.age.fill(9);
 
   function $(id) { return document.getElementById(id); }
   function F(n) { return new Float32Array(n); }
@@ -45624,7 +45949,8 @@ var SGI_MAP = {
     try { if (typeof _t3dStatus === 'function') { if (t) { _t3dStatus(t); R.msg = true; } else if (R.msg) { _t3dStatus(''); R.msg = false; } } } catch (e) {}
   }
   function i01() { return Math.max(0, Math.min(1, (R.I - 1) / 99)); }
-  function activeCount() { return Math.max(40, Math.floor(PMAX * (0.04 + 0.96 * Math.pow(i01(), 1.25)))); }
+  function activeCount() { return Math.max(40, Math.floor(PMAX * (0.04 + 0.96 * Math.pow(i01(), 1.25)) * (0.55 + 0.45 * R.q))); }
+  function wlabel(w) { return w < 10 ? 'Tenang' : w < 35 ? 'Ringan' : w < 65 ? 'Sedang' : 'Kencang'; }
   function label(I) { return I < 20 ? 'Gerimis' : I < 45 ? 'Sedang' : I < 75 ? 'Deras' : 'Sangat deras'; }
   function fallH(g) { return Math.max(4, Math.min(70, g.half * 2 * 0.018)); }   /* v6.8z25: jarak jatuh tetes dipendekkan agar tak tampak melayang tinggi di udara */
   function fmt(v, d) { try { return v.toLocaleString('id-ID', { maximumFractionDigits: d == null ? 0 : d, minimumFractionDigits: 0 }); } catch (e) { return String(Math.round(v)); } }
@@ -45893,6 +46219,7 @@ var SGI_MAP = {
 
   /* ───────────── simulasi tetes ───────────── */
   function ripple(x, y, l) { var rp = R.rp, r = rp.n; rp.n = (r + 1) % RMAX; rp.x[r] = x; rp.y[r] = y; rp.l[r] = l; rp.age[r] = 0; }
+  function splash(x, y) { var sp = R.sp, r = sp.n; sp.n = (r + 1) % SMAX; sp.x[r] = x; sp.y[r] = y; sp.age[r] = 0; }
   function spawn(i, rnd) {
     var g = R.grid, P = R.P, hf = fallH(g);
     for (var a = 0; a < 8; a++) {
@@ -45914,6 +46241,7 @@ var SGI_MAP = {
     var g = R.grid, P = R.P, x = P.x[i], y = P.y[i], k = nk(g, x, y);
     if (k < 0 || g.sea[k]) { P.st[i] = 0; return; }
     if (g.lab[k] > 0) { ripple(x, y, g.lab[k]); P.st[i] = 0; return; }          /* jatuh di genangan: riak */
+    splash(x, y);
     var hh = bil(g, g.H, x, y); if (hh === hh) P.ch[i] = hh;
     P.st[i] = 2; P.tm[i] = 0; P.tn[i] = 0; P.tacc[i] = 0; P.dacc[i] = 0; P.trav[i] = 0; pushTrail(P, i, x, y, P.ch[i]);
   }
@@ -45921,6 +46249,7 @@ var SGI_MAP = {
     var g = R.grid, P = R.P; if (!g || !P) return;
     var nAct = activeCount(), D = 2 * g.half, hf = fallH(g), vFall = hf / 0.5, vmax = D * 0.055, dT = Math.max(g.cs * 0.9, D * 0.0045), maxTrav = D * 0.5, rp = R.rp, r;
     for (r = 0; r < RMAX; r++) if (rp.age[r] < 1.5) rp.age[r] += dt;
+    for (r = 0; r < SMAX; r++) if (R.sp.age[r] < 1) R.sp.age[r] += dt;
     for (var i = 0; i < PMAX; i++) {
       if (i >= nAct) { if (P.st[i]) { P.st[i] = 0; P.tn[i] = 0; } continue; }
       if (P.st[i] === 0) spawn(i, false);
@@ -46061,38 +46390,105 @@ var SGI_MAP = {
     m.getContainer().appendChild(c); R.cv = c; sizeCanvas();
   }
   function removeCanvas() { if (R.cv && R.cv.parentNode) R.cv.parentNode.removeChild(R.cv); R.cv = null; }
+  function drawAtmos(ctx, cw, ch) {
+    var a = R.atm / 100; if (a < 0.01) return;
+    var gr = ctx.createLinearGradient(0, 0, 0, ch);
+    gr.addColorStop(0, 'rgba(24,38,54,' + (0.34 * a).toFixed(3) + ')'); gr.addColorStop(0.5, 'rgba(34,52,70,' + (0.1 * a).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(20,32,46,' + (0.2 * a).toFixed(3) + ')');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, cw, ch);
+    var vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.hypot(cw, ch) * 0.62);
+    vg.addColorStop(0, 'rgba(8,14,22,0)'); vg.addColorStop(1, 'rgba(8,14,22,' + (0.38 * a).toFixed(3) + ')');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);
+  }
+  var LYR = [ { v:560, len:16, w:0.7, a:0.26, col:'182,205,230' }, { v:880, len:28, w:1.0, a:0.38, col:'212,230,248' }, { v:1300, len:48, w:1.5, a:0.5, col:'236,246,255' } ];
+  function drawCurtain(ctx, cw, ch, t, tanA, sinA, cosA) {   /* garis hujan di depan kamera: tiga lapis kedalaman, miring mengikuti angin */
+    var i, l, area = Math.max(0.5, Math.min(1.6, cw * ch / (1280 * 720)));
+    var n = Math.min(CM, Math.floor(CM * 0.9 * area * (0.1 + 0.9 * Math.pow(t, 1.1)) * R.q)), dt = R.dtF;
+    if (!R.cinit) { for (i = 0; i < CM; i++) { CX[i] = Math.random() * cw; CY[i] = Math.random() * ch; CR[i] = Math.random(); var q = Math.random(); CL[i] = q < 0.5 ? 0 : q < 0.85 ? 1 : 2; } R.cinit = true; }
+    var sl = 0.8 + 0.5 * t, al = 0.65 + 0.5 * t, wd = 0.9 + 0.3 * t;
+    for (i = 0; i < n; i++) {
+      var Ly = LYR[CL[i]], vy = Ly.v * (0.85 + 0.3 * CR[i]);
+      CY[i] += vy * dt; CX[i] += vy * tanA * dt;
+      if (CY[i] > ch + 60) { CY[i] = -20 - Math.random() * 60; CX[i] = Math.random() * (cw + ch * tanA) - ch * tanA * 0.5; }
+      if (CX[i] > cw + 40) CX[i] -= cw + 80;
+    }
+    ctx.lineCap = 'round';
+    for (l = 0; l < 3; l++) {
+      var P0 = LYR[l]; ctx.lineWidth = P0.w * wd; ctx.strokeStyle = 'rgba(' + P0.col + ',' + Math.min(0.9, P0.a * al).toFixed(2) + ')'; ctx.beginPath();
+      for (i = 0; i < n; i++) { if (CL[i] !== l) continue; var len = P0.len * sl * (0.8 + 0.4 * CR[i]); ctx.moveTo(CX[i], CY[i]); ctx.lineTo(CX[i] - len * sinA, CY[i] - len * cosA); }
+      ctx.stroke();
+    }
+  }
   function drawFall() {
     var c = R.cv, m = R.map, g = R.grid, P = R.P; if (!c || !m) return;
     sizeCanvas(); var ctx = c.getContext('2d'), d = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height);
-    if (!R.on || !g || !P) return;
-    var pitch = (m.getPitch() || 0) * Math.PI / 180, lat = m.getCenter().lat, t = i01();
+    if (!R.on) return;
+    var cw = c.width / d, ch = c.height / d, t = i01(); ctx.setTransform(d, 0, 0, d, 0, 0);
+    var w01 = R.wind / 100, gust = 1 + 0.2 * w01 * (Math.sin(R.cT * 0.7) + 0.6 * Math.sin(R.cT * 1.9));
+    var tanA = Math.max(0, Math.min(1.25, w01 * gust)) * 0.62, nrm = Math.sqrt(1 + tanA * tanA), sinA = tanA / nrm, cosA = 1 / nrm;
+    drawAtmos(ctx, cw, ch);
+    if (R.air) drawCurtain(ctx, cw, ch, t, tanA, sinA, cosA);
+    if (!g || !P) return;
+    var pitch = (m.getPitch() || 0) * Math.PI / 180, lat = m.getCenter().lat;
     var ppm = 512 * Math.pow(2, m.getZoom()) / (40075016.686 * Math.cos(lat * Math.PI / 180));
     var hf = fallH(g), Hpx = Math.max(16, Math.min(150, ppm * hf * Math.max(0.35, Math.sin(pitch)))), Lpx = Hpx * (0.16 + 0.12 * t);
-    var cw = c.width / d, ch = c.height / d, nAct = activeCount(), cap = MOBILE ? 450 : 900, used = 0, i;
-    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.lineWidth = 1.1; ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(215,236,255,' + (0.35 + 0.4 * t).toFixed(2) + ')'; ctx.beginPath();
+    var nAct = activeCount(), cap = Math.floor((MOBILE ? 450 : 900) * R.q), used = 0, i, b;
+    var bx = [[], [], []], by = [[], [], []], bh = [[], [], []];
     for (i = 0; i < nAct && used < cap; i++) {
       if (P.st[i] !== 1) continue;
       var pt; try { pt = m.project(toLL(g, P.x[i], P.y[i])); } catch (e) { pt = null; }
       if (!pt || pt.x < -20 || pt.x > cw + 20 || pt.y < -170 || pt.y > ch + 20) continue;
-      var hh = P.pz[i] / hf * Hpx;
-      ctx.moveTo(pt.x - 0.2 * hh, pt.y - hh); ctx.lineTo(pt.x - 0.2 * (hh + Lpx), pt.y - (hh + Lpx)); used++;
+      var fy = Math.max(0, Math.min(1, pt.y / ch)), sc = 0.7 + 0.6 * fy;
+      b = fy < 0.4 ? 0 : fy < 0.7 ? 1 : 2; bx[b].push(pt.x); by[b].push(pt.y); bh[b].push(P.pz[i] / hf * Hpx * sc); used++;
     }
-    ctx.stroke();
+    ctx.lineCap = 'round';
+    for (b = 0; b < 3; b++) {
+      if (!bx[b].length) continue; var sc2 = 0.7 + 0.3 * b;
+      ctx.lineWidth = 0.9 + 0.35 * b; ctx.strokeStyle = 'rgba(222,240,255,' + Math.min(0.9, (0.3 + 0.4 * t) * (0.75 + 0.25 * b)).toFixed(2) + ')'; ctx.beginPath();
+      for (i = 0; i < bx[b].length; i++) { var hh = bh[b][i], LL = Lpx * sc2; ctx.moveTo(bx[b][i] - tanA * hh, by[b][i] - hh); ctx.lineTo(bx[b][i] - tanA * (hh + LL), by[b][i] - (hh + LL)); }
+      ctx.stroke();
+    }
+    /* percikan saat tetes mendarat di tanah: mahkota kecil yang cepat memudar */
+    var sp = R.sp, rs = Math.max(0.7, Math.min(1.8, ppm * 0.3)), r;
+    ctx.lineWidth = 1; ctx.lineCap = 'round';
+    for (r = 0; r < SMAX; r++) {
+      var ag = sp.age[r] / 0.3; if (ag >= 1) continue;
+      var q; try { q = m.project(toLL(g, sp.x[r], sp.y[r])); } catch (e) { q = null; }
+      if (!q || q.x < -10 || q.x > cw + 10 || q.y < -10 || q.y > ch + 10) continue;
+      var rad = (2 + 6 * ag) * rs, al2 = (1 - ag) * 0.7;
+      ctx.strokeStyle = 'rgba(236,248,255,' + al2.toFixed(2) + ')'; ctx.beginPath();
+      ctx.ellipse(q.x, q.y, rad, rad * 0.38, 0, 0, 6.2832);
+      ctx.moveTo(q.x - rad * 0.5, q.y - 1); ctx.lineTo(q.x - rad * 0.8, q.y - rad * 0.9);
+      ctx.moveTo(q.x + rad * 0.5, q.y - 1); ctx.lineTo(q.x + rad * 0.8, q.y - rad * 0.9);
+      ctx.stroke();
+    }
+  }
+  function governor(raw) {            /* kualitas otomatis: kurangi efek bila peta tersendat, naikkan lagi bila lancar */
+    if (raw > 400) return;
+    R.ema = R.ema ? R.ema * 0.92 + raw * 0.08 : raw;
+    if ((++R.gc % 45) !== 0) return;
+    var o = R.q;
+    if (R.ema > 62) R.q = Math.max(0.35, R.q * 0.82); else if (R.ema < 42 && R.q < 1) R.q = Math.min(1, R.q * 1.08);
+    if (Math.abs(R.q - o) > 0.001) syncQ();
+  }
+  function syncQ() {
+    var e = $('t3d-rain-q'); if (!e) return;
+    if (R.on && R.q < 0.95) { e.textContent = 'Efek disederhanakan otomatis (' + Math.round(R.q * 100) + '%) agar peta tetap lancar.'; e.hidden = false; } else e.hidden = true;
   }
   function frame() {                  /* dipanggil tiap frame render peta selama hujan aktif */
     if (!R.on || !R.map) return;
-    var g = R.grid, P = R.P, now = performance.now(), dt = Math.min(0.05, Math.max(0, (now - R.t0) / 1000)); R.t0 = now;
+    var g = R.grid, P = R.P, now = performance.now(), raw = Math.max(0, now - R.t0), dt = Math.min(0.05, raw / 1000); R.t0 = now;
+    if (R.paused) dt = 0; else governor(raw);
+    R.dtF = dt; R.cT += dt;
     if (g && P) {
-      R.clock += dt * (0.65 + 0.7 * i01()); R.tt += dt; step(dt);
-      if ((++R.frame % 30) === 0) { var sg = sigNow(); if (R.sig !== sg) { R.sig = sg; sched(300); } }
-      if (now - R.tU > (MOBILE ? 220 : 140)) { R.tU = now; pushTrails(); }
-      if (now - R.tF > 250) { R.tF = now; pushPondFilter(false); }
-      drawFall();
+      if (dt > 0) { R.clock += dt * (0.65 + 0.7 * i01()); R.tt += dt; step(dt); }
+      if (!R.paused && (++R.frame % 30) === 0) { var sg = sigNow(); if (R.sig !== sg) { R.sig = sg; sched(300); } }
+      if (!R.paused && now - R.tU > (MOBILE ? 220 : 140)) { R.tU = now; pushTrails(); }
+      if (!R.paused && now - R.tF > 250) { R.tF = now; pushPondFilter(false); }
     }
+    drawFall();
     /* v6.8z35: batasi ±30 fps (sebelumnya render ulang seluruh peta+solid+medan tiap frame → sangat lag) */
-    if (!R._rq) { R._rq = setTimeout(function() { R._rq = 0; try { if (R.on && R.map) R.map.triggerRepaint(); } catch (e) {} }, 30); }
+    if (!R.paused && !R._rq) { R._rq = setTimeout(function() { R._rq = 0; try { if (R.on && R.map) R.map.triggerRepaint(); } catch (e) {} }, 30); }
   }
 
   /* ───────────── grid ulang saat kamera berhenti / relief berganti ───────────── */
@@ -46179,18 +46575,49 @@ var SGI_MAP = {
   /* ───────────── UI ───────────── */
   function syncUi() {
     var cb = $('t3d-rain'); if (cb) cb.checked = R.on;
-    var b = $('t3d-rainbtn'); if (b) b.classList.toggle('on', R.on);
+    var bt = $('t3d-rainbtn'); if (bt) bt.classList.toggle('on', R.on);
     var s = $('t3d-rain-i'); if (s && +s.value !== R.I) s.value = R.I;
     var v = $('t3d-rain-v'); if (v) v.textContent = label(R.I);
+    var sw = $('t3d-rain-w'); if (sw && +sw.value !== R.wind) sw.value = R.wind;
+    var wv = $('t3d-rain-wv'); if (wv) wv.textContent = wlabel(R.wind);
+    var sa = $('t3d-rain-a'); if (sa && +sa.value !== R.atm) sa.value = R.atm;
+    var av = $('t3d-rain-av'); if (av) av.textContent = R.atm < 1 ? 'Mati' : R.atm + '%';
     var w = $('t3d-rain-box'); if (w) w.style.opacity = R.on ? '1' : '.55';
     var cp = $('t3d-rain-pond'); if (cp) cp.checked = R.showPond;
     var cn = $('t3d-rain-net'); if (cn) cn.checked = R.showNet;
-    updateInfo();
+    var ca = $('t3d-rain-air'); if (ca) ca.checked = R.air;
+    var pre = $('t3d-rain-pre'); if (pre) Array.prototype.forEach.call(pre.children, function(bn) { bn.setAttribute('aria-pressed', String(bn.getAttribute('data-p') === R.preset)); });
+    var cu = $('t3d-rain-cust'); if (cu) cu.hidden = !!R.preset;
+    var pd = $('t3d-rain-pdesc'); if (pd) pd.textContent = R.preset && PRESETS[R.preset] ? PRESETS[R.preset].d : 'Pengaturan kustom. Pilih gaya di atas untuk kembali ke bawaan.';
+    var pb = $('t3d-rain-pause'); if (pb) { pb.setAttribute('aria-pressed', String(R.paused)); pb.textContent = R.paused ? 'Lanjutkan animasi' : 'Jeda animasi'; }
+    syncQ(); updateInfo();
   }
-  window.t3dRainSet = function(v) { R.I = Math.max(1, Math.min(100, +v || 1)); syncUi(); if (R.on && R.map) R.map.triggerRepaint(); };
+  function saveUi() {
+    try { localStorage.setItem('sg-rain-ui', JSON.stringify({ p:R.preset, I:R.I, w:R.wind, a:R.atm, air:R.air, pond:R.showPond, net:R.showNet })); } catch (e) {}
+  }
+  function loadUi() {
+    try {
+      var o = JSON.parse(localStorage.getItem('sg-rain-ui') || 'null'); if (!o || typeof o !== 'object') return;
+      function cl(v, lo, hi, d) { v = +v; return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; }
+      R.I = cl(o.I, 1, 100, R.I); R.wind = cl(o.w, 0, 100, R.wind); R.atm = cl(o.a, 0, 100, R.atm);
+      R.preset = (typeof o.p === 'string' && PRESETS[o.p]) ? o.p : '';
+      if (typeof o.air === 'boolean') R.air = o.air; if (typeof o.pond === 'boolean') R.showPond = o.pond; if (typeof o.net === 'boolean') R.showNet = o.net;
+    } catch (e) {}
+  }
+  function repaint() { if (R.on && R.map) R.map.triggerRepaint(); }
+  window.t3dRainSet = function(v) { R.I = Math.max(1, Math.min(100, +v || 1)); R.preset = ''; saveUi(); syncUi(); repaint(); };
+  window.t3dRainTune = function(k, v) {
+    v = Math.max(0, Math.min(100, +v || 0)); if (k === 'wind') R.wind = v; else if (k === 'atm') R.atm = v; else return;
+    R.preset = ''; saveUi(); syncUi(); repaint();
+  };
+  window.t3dRainPreset = function(id) {
+    var p = PRESETS[id]; if (!p) return;
+    R.preset = id; R.I = p.I; R.wind = p.wind; R.atm = p.atm; R.air = p.air; saveUi(); syncUi(); repaint();
+  };
+  window.t3dRainPause = function() { R.paused = !R.paused; R.t0 = performance.now(); syncUi(); repaint(); };
   window.t3dRainOpt = function(k, v) {
-    if (k === 'pond') R.showPond = !!v; else if (k === 'net') R.showNet = !!v;
-    applyVis(); updateMarkers(); if (R.on && R.map) R.map.triggerRepaint();
+    if (k === 'pond') R.showPond = !!v; else if (k === 'net') R.showNet = !!v; else if (k === 'air') { R.air = !!v; R.preset = ''; }
+    saveUi(); applyVis(); updateMarkers(); syncUi(); repaint();
   };
   window.t3dRainUseDxf = function() {          /* tombol: relief mengikuti kontur DXF agar hujan membaca DXF */
     var cb = $('t3d-dxfdem'); if (cb) cb.checked = true;
@@ -46201,7 +46628,7 @@ var SGI_MAP = {
     if (on && !m) { R.on = false; syncUi(); return; }
     if (on) {
       try { ensureLayer(m); } catch (e) { console.warn('[3D hujan]', e); R.on = false; syncUi(); status('⚠ Hujan: tunggu peta selesai dimuat'); return; }
-      R.on = true; R.t0 = performance.now(); R.frame = 0; R.tries = 0; R.clock = 0; R.tt = 0; syncUi();
+      R.on = true; R.paused = false; R.t0 = performance.now(); R.frame = 0; R.tries = 0; R.clock = 0; R.tt = 0; syncUi();
       if (fromBtn) {   /* tombol di bilah atas: tampilkan panel Kamera supaya slider terlihat */
         try { var sd = $('t3d-side'); if (sd && sd.classList.contains('hide')) sd.classList.remove('hide'); if (typeof t3dTab === 'function') t3dTab('kam'); } catch (e2) {}
       }
@@ -46217,6 +46644,7 @@ var SGI_MAP = {
   if (typeof _open === 'function') window.openTerrain3D = function() { R.on = false; clearMarkers(); R.map = null; R.grid = null; R.sig = ''; syncUi(); return _open.apply(this, arguments); };
   var _close = window.closeTerrain3D;
   if (typeof _close === 'function') window.closeTerrain3D = function() { R.on = false; clearMarkers(); R.map = null; R.grid = null; if (_tm) { clearTimeout(_tm); _tm = null; } syncUi(); return _close.apply(this, arguments); };
+  loadUi();
   syncUi();
   R.sim = { buildGrid:buildGrid, analyse:analyse, buildNet:buildNet, buildPonds:buildPonds, netGeo:netGeo, trailGeo:trailGeo, toLL:toLL, step:step, spawn:spawn, initParticles:initParticles, bil:bil, nk:nk, activeCount:activeCount, alloc:alloc, levelNow:levelNow };
 })();
@@ -46686,7 +47114,15 @@ var SGI_MAP = {
   /* ── penempatan (urutan z) & pembangunan ── */
   function zFor(mode, mp){
     mp = mp || _map;
-    if(mode === 'solid') return 398;   /* di atas semua layer DXF/SHP/TIF, di bawah overlay & marker → menutupi garis */
+    if(mode === 'solid'){
+      /* v6.8z44: solid duduk tepat di atas layer DXF teratas; layer (garis gambar, SHP, dll) yang urutannya DI ATAS DXF tetap tampak di atas solid */
+      var mx = -1;
+      layers().forEach(function(l){
+        if(l.sourceType !== 'dxf' || !vis(l)) return;
+        try{ var p2 = mp.getPane(_layerPaneName(l.id)); var z2 = p2 ? parseInt(p2.style.zIndex, 10) : NaN; if(isFinite(z2) && z2 > mx) mx = z2; }catch(e){}
+      });
+      return mx > 0 ? mx + 1 : 398;
+    }
     var minZ = Infinity;
     layers().forEach(function(l){
       if(l.sourceType !== 'dxf' || !vis(l)) return;
@@ -46723,6 +47159,7 @@ var SGI_MAP = {
       if(!gm.hasLayer(g)) g.addTo(gm);
     }catch(e){ console.warn('[DXF solid 2D] Layout:', e); }
   }
+  window.dxfSolid2dPlaceNow = function(){ try{ var st = S(); if(st && st.mode !== 'off' && st.layer) place(st); }catch(e){} };
   /* ── Layout: ekspor PNG/PDF — dipanggil dari _genMainMapVectorDraw ──
      phase 'under' = solid-edge (di bawah garis DXF) · 'top' = solid (menutupi garis) */
   window.__sgDxfSolidDraw = function(ctx, map, phase){
@@ -46874,6 +47311,764 @@ var SGI_MAP = {
   if (typeof oSave === 'function') {
     window.sgSaveProject = function () { clearTimeout(tm); pend = null; lastW = Date.now(); return oSave.apply(this, arguments); };
   }
+})();
+</script>
+<script id="sg-flow">
+/* ══════════════════════════════════════════════════════════════════
+   v6.8z52 — ALIRAN AIR HUJAN: dari permukaan DXF yang tampil (3DFACE/mesh/TIN garis ber-Z),
+   dibuat model tinggi (grid), lalu garis aliran dilacak ke arah turun (lereng terjal).
+   Hasilnya GARIS BIASA (_lines): bisa diedit titiknya, warna/gaya/panah, dihapus, ikut Layout & simpan proyek.
+   Kerapatan: jarak antar garis (m) — penempatan garis merata (Jobard–Lefer sederhana).
+   ══════════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  if (typeof document === 'undefined') return;
+  var F = { dem: null, sig: '', res: '', busy: false, built: false, again: false };
+  var $ = function(id){ return document.getElementById(id); };
+  function tick(){ return new Promise(function(r){ setTimeout(r, 0); }); }
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+  function dxfLayers(){
+    return (typeof _shpLayers !== 'undefined' ? _shpLayers : []).filter(function(l){ return l && l.sourceType === 'dxf' && typeof _t3dLayerVisible === 'function' && _t3dLayerVisible(l); });
+  }
+  function surfSig(){ return dxfLayers().map(function(l){ return l.id + ':' + ((l.features && l.features.length) || l.featCount || 0); }).join('|'); }
+
+  /* ── 1. permukaan → grid tinggi (Float32, NaN = tak ada data) ── */
+  async function buildDem(resKey, setMsg){
+    if (typeof _t3dBuildSolid !== 'function') throw new Error('Pembentuk permukaan tidak tersedia');
+    try { if (typeof _t3dLoad === 'function') await _t3dLoad(); } catch(e0){}
+    var mesh = await _t3dBuildSolid(function(p){ setMsg('Membaca DXF ' + Math.round(p * 100) + '%'); }, { itemsOnly: true });
+    if (!mesh || !mesh.items || !mesh.items.length) throw new Error('Tidak ada permukaan (3DFACE/mesh/garis ber-Z) pada layer DXF yang tampil.');
+    var items = mesh.items, minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity, i, j;
+    for (i = 0; i < items.length; i++){ var r = items[i].r; for (j = 0; j < r.length; j++){ var q = r[j]; if (!isFinite(q[2])) continue; if (q[0] < minLng) minLng = q[0]; if (q[0] > maxLng) maxLng = q[0]; if (q[1] < minLat) minLat = q[1]; if (q[1] > maxLat) maxLat = q[1]; } }
+    if (!isFinite(minLng)) throw new Error('Permukaan tidak punya elevasi (Z).');
+    var latc = (minLat + maxLat) / 2, kx = 111320 * Math.cos(latc * Math.PI / 180), ky = 110540;
+    var W = (maxLng - minLng) * kx, H = (maxLat - minLat) * ky;
+    var div = resKey === 'fine' ? 2400 : resKey === 'coarse' ? 600 : 1200;
+    var cell = Math.max(0.25, Math.max(W, H) / div);
+    var nx = Math.max(2, Math.ceil(W / cell) + 1), ny = Math.max(2, Math.ceil(H / cell) + 1);
+    var z = new Float32Array(nx * ny); z.fill(NaN);
+    var cnt = 0;
+    function tri(a, b, c){
+      var ax = (a[0] - minLng) * kx, ay = (a[1] - minLat) * ky, bx = (b[0] - minLng) * kx, by = (b[1] - minLat) * ky, cx = (c[0] - minLng) * kx, cy = (c[1] - minLat) * ky;
+      if (!isFinite(a[2] + b[2] + c[2])) return;
+      var den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(den) < 1e-9) return;
+      var x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) / cell - 0.5)), x1 = Math.min(nx - 1, Math.ceil(Math.max(ax, bx, cx) / cell - 0.5));
+      var y0 = Math.max(0, Math.floor(Math.min(ay, by, cy) / cell - 0.5)), y1 = Math.min(ny - 1, Math.ceil(Math.max(ay, by, cy) / cell - 0.5));
+      for (var iy = y0; iy <= y1; iy++){
+        var py = (iy + 0.5) * cell;
+        for (var ix = x0; ix <= x1; ix++){
+          var px = (ix + 0.5) * cell;
+          var l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den, l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den, l3 = 1 - l1 - l2;
+          if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+          var zz = l1 * a[2] + l2 * b[2] + l3 * c[2], k = iy * nx + ix;
+          if (!(z[k] >= zz)) z[k] = zz;   /* tumpang tindih: ambil permukaan teratas (NaN selalu kalah) */
+        }
+      }
+      cnt++;
+    }
+    for (i = 0; i < items.length; i++){
+      var rr = items[i].r, m = rr.length - 1; if (!rr || m < 3) continue;
+      var v = rr.slice(0, m);
+      if (m >= 4 && v[m-1][0] === v[0][0] && v[m-1][1] === v[0][1]) { v.pop(); m--; }
+      if (m === 3 || (m === 4 && v[3][0] === v[2][0] && v[3][1] === v[2][1] && v[3][2] === v[2][2])) tri(v[0], v[1], v[2]);
+      else for (j = 1; j < m - 1; j++) tri(v[0], v[j], v[j+1]);
+      if ((i & 4095) === 4095) { setMsg('Membangun model tinggi ' + Math.round(i / items.length * 100) + '%'); await tick(); }
+    }
+    var valid = 0, zmin = Infinity, zmax = -Infinity; for (i = 0; i < z.length; i++){ var q2 = z[i]; if (q2 === q2){ valid++; if (q2 < zmin) zmin = q2; if (q2 > zmax) zmax = q2; } }
+    if (!cnt || !valid) throw new Error('Model tinggi kosong.');
+    return { items: items, z: z, nx: nx, ny: ny, cell: cell, minLng: minLng, minLat: minLat, kx: kx, ky: ky, W: W, H: H, valid: valid, zmin: zmin, zmax: zmax, tris: cnt };
+  }
+
+  /* ── 2. pelacakan aliran ── */
+  function makeSampler(D){
+    var z = D.z, nx = D.nx, ny = D.ny, c = D.cell;
+    function at(ix, iy){ if (ix < 0 || iy < 0 || ix >= nx || iy >= ny) return NaN; return z[iy * nx + ix]; }
+    function zAt(x, y){
+      var gx = x / c - 0.5, gy = y / c - 0.5, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+      var a = at(ix, iy), b = at(ix + 1, iy), d = at(ix, iy + 1), e = at(ix + 1, iy + 1);
+      if (a === a && b === b && d === d && e === e) return (a * (1 - fx) + b * fx) * (1 - fy) + (d * (1 - fx) + e * fx) * fy;
+      var nxI = Math.round(gx), nyI = Math.round(gy); return at(nxI, nyI);
+    }
+    function grad(x, y){
+      var h = c * 1.2, z0 = zAt(x, y); if (z0 !== z0) return null;
+      var xp = zAt(x + h, y), xm = zAt(x - h, y), yp = zAt(x, y + h), ym = zAt(x, y - h), gx, gy;
+      if (xp === xp && xm === xm) gx = (xp - xm) / (2 * h); else if (xp === xp) gx = (xp - z0) / h; else if (xm === xm) gx = (z0 - xm) / h; else gx = 0;
+      if (yp === yp && ym === ym) gy = (yp - ym) / (2 * h); else if (yp === yp) gy = (yp - z0) / h; else if (ym === ym) gy = (z0 - ym) / h; else gy = 0;
+      return [gx, gy, z0];
+    }
+    return { zAt: zAt, grad: grad };
+  }
+  function dp(pts, tol){
+    if (pts.length < 3) return pts;
+    var keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    var st = [[0, pts.length - 1]];
+    while (st.length){
+      var s = st.pop(), a = pts[s[0]], b = pts[s[1]], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx*dx + dy*dy) || 1e-9, mx = 0, mi = -1;
+      for (var i = s[0] + 1; i < s[1]; i++){ var d = Math.abs((pts[i][0] - a[0]) * dy - (pts[i][1] - a[1]) * dx) / L; if (d > mx){ mx = d; mi = i; } }
+      if (mx > tol && mi > 0){ keep[mi] = 1; st.push([s[0], mi], [mi, s[1]]); }
+    }
+    return pts.filter(function(_, i){ return keep[i]; });
+  }
+  async function trace(D, o, setMsg){
+    var S = makeSampler(D), dsep = Math.max(D.cell * 2, o.spacing), dtest = dsep * 0.5, step = Math.max(D.cell, dsep / 8);
+    var gs = dsep, grid = new Map();
+    function key(ix, iy){ return ix * 73856093 ^ iy * 19349663; }
+    function addPt(x, y, id){ var k = key(Math.floor(x / gs), Math.floor(y / gs)), a = grid.get(k); if (!a){ a = []; grid.set(k, a); } a.push(x, y, id); }
+    function near(x, y, id, d){
+      var cx = Math.floor(x / gs), cy = Math.floor(y / gs), d2 = d * d;
+      for (var ax = -1; ax <= 1; ax++) for (var ay = -1; ay <= 1; ay++){
+        var a = grid.get(key(cx + ax, cy + ay)); if (!a) continue;
+        for (var i = 0; i < a.length; i += 3){ if (a[i+2] === id) continue; var dx = a[i] - x, dy = a[i+1] - y; if (dx*dx + dy*dy < d2) return true; }
+      }
+      return false;
+    }
+    var W = D.W, H = D.H, seeds = [];
+    var off = dsep / 2;
+    for (var sy = off; sy < H; sy += dsep) for (var sx = off; sx < W; sx += dsep){ var zz = S.zAt(sx, sy); if (zz === zz) seeds.push([sx, sy, zz]); }
+    seeds.sort(function(a, b){ return b[2] - a[2]; });
+    var lines = [], id = 0, minSlope = o.minSlope / 100, maxSteps = Math.ceil((Math.max(W, H) * 3) / step) + 50, t0 = Date.now();
+    for (var si = 0; si < seeds.length && lines.length < o.maxLines; si++){
+      var sd = seeds[si];
+      if (near(sd[0], sd[1], -1, dsep * 0.9)) continue;
+      var x = sd[0], y = sd[1], pts = [[x, y]], px = 0, py = 0, myId = ++id, flat = o.flatJump;
+      for (var n = 0; n < maxSteps; n++){
+        var g = S.grad(x, y); if (!g) break;
+        var m = Math.sqrt(g[0]*g[0] + g[1]*g[1]);
+        var dx, dy;
+        if (m < minSlope){
+          /* bidang datar (berm/dasar): lanjut lurus searah sebelumnya selama masih dalam jarak lompat, lalu cari lereng berikutnya */
+          if (n === 0 || flat <= 0) break;
+          flat -= step; dx = px; dy = py;
+        } else {
+          flat = o.flatJump; dx = -g[0] / m; dy = -g[1] / m;
+        }
+        if (n > 0 && m >= minSlope){ dx = dx * 0.65 + px * 0.35; dy = dy * 0.65 + py * 0.35; var ml = Math.sqrt(dx*dx + dy*dy) || 1; dx /= ml; dy /= ml; }
+        px = dx; py = dy;
+        var nx2 = x + dx * step, ny2 = y + dy * step, zn = S.zAt(nx2, ny2);
+        if (zn !== zn) break;
+        if (n > 2 && near(nx2, ny2, myId, dtest)){ pts.push([nx2, ny2]); break; }
+        x = nx2; y = ny2; pts.push([x, y]);
+      }
+      var len = 0; for (var k2 = 1; k2 < pts.length; k2++) len += Math.hypot(pts[k2][0] - pts[k2-1][0], pts[k2][1] - pts[k2-1][1]);
+      if (len < o.minLen || pts.length < 2) continue;
+      for (var k3 = 0; k3 < pts.length; k3++) addPt(pts[k3][0], pts[k3][1], myId);
+      lines.push(dp(pts, step * 0.6));
+      if (Date.now() - t0 > 40){ setMsg('Melacak aliran… ' + lines.length + ' garis'); await tick(); t0 = Date.now(); }
+    }
+    return { lines: lines, capped: lines.length >= o.maxLines };
+  }
+
+  /* ── 2b. perimeter (batas) permukaan: sisi segitiga yang hanya dipakai satu kali → rangkai jadi loop ── */
+  function boundaryLoops(D){
+    var items = D.items, E = new Map(), P = new Map(), key = function(p){ return Math.round(p[0] * 1e7) + ',' + Math.round(p[1] * 1e7); };
+    function edge(a, b){
+      var ka = key(a), kb = key(b); if (ka === kb) return;
+      P.set(ka, a); P.set(kb, b);
+      var k = ka < kb ? ka + '|' + kb : kb + '|' + ka, e = E.get(k);
+      if (e) e.n++; else E.set(k, { a: ka, b: kb, n: 1 });
+    }
+    function tri(a, b, c){ if (!isFinite(a[2] + b[2] + c[2])) return; edge(a, b); edge(b, c); edge(c, a); }
+    for (var i = 0; i < items.length; i++){
+      var rr = items[i].r, m = rr.length - 1; if (!rr || m < 3) continue;
+      var v = rr.slice(0, m);
+      if (m >= 4 && v[m-1][0] === v[0][0] && v[m-1][1] === v[0][1]) { v.pop(); m--; }
+      if (m === 3 || (m === 4 && v[3][0] === v[2][0] && v[3][1] === v[2][1] && v[3][2] === v[2][2])) tri(v[0], v[1], v[2]);
+      else for (var j = 1; j < m - 1; j++) tri(v[0], v[j], v[j+1]);
+    }
+    var adj = new Map();
+    E.forEach(function(e){ if (e.n !== 1) return; (adj.get(e.a) || adj.set(e.a, []).get(e.a)).push(e); (adj.get(e.b) || adj.set(e.b, []).get(e.b)).push(e); });
+    var used = new Set(), loops = [];
+    adj.forEach(function(list, start){
+      list.forEach(function(e0){
+        if (used.has(e0)) return;
+        var pts = [], cur = start, e = e0, guard = 0;
+        pts.push(cur);
+        while (e && !used.has(e) && guard++ < 2000000){
+          used.add(e); var nxt = e.a === cur ? e.b : e.a; pts.push(nxt); cur = nxt;
+          var cand = (adj.get(cur) || []).filter(function(x){ return !used.has(x); });
+          e = cand[0];
+          if (cur === start) break;
+        }
+        if (pts.length >= 4 && pts[0] === pts[pts.length - 1]) loops.push(pts.slice(0, -1).map(function(k){ return P.get(k); }));
+      });
+    });
+    /* meter lokal */
+    return loops.map(function(L){ return L.map(function(p){ return [(p[0] - D.minLng) * D.kx, (p[1] - D.minLat) * D.ky, p[2]]; }); });
+  }
+  function loopLen(L){ var s = 0; for (var i = 0; i < L.length; i++){ var a = L[i], b = L[(i + 1) % L.length]; s += Math.hypot(b[0] - a[0], b[1] - a[1]); } return s; }
+  function inPoly(x, y, L){ var c = false; for (var i = 0, j = L.length - 1; i < L.length; j = i++){ if (((L[i][1] > y) !== (L[j][1] > y)) && (x < (L[j][0] - L[i][0]) * (y - L[i][1]) / (L[j][1] - L[i][1]) + L[i][0])) c = !c; } return c; }
+  function areaSigned(L){ var a = 0; for (var i = 0; i < L.length; i++){ var p = L[i], q = L[(i + 1) % L.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+  function simplifyLoop(L, tol){
+    if (L.length < 6 || tol <= 0) return L;
+    var open = L.concat([L[0]]), keepXY = dp(open.map(function(p){ return [p[0], p[1], p[2]]; }), tol);
+    keepXY.pop(); return keepXY.length >= 3 ? keepXY : L;
+  }
+  function offsetLoop(L, off){
+    if (!off) return L;
+    var sgn = areaSigned(L) > 0 ? 1 : -1, n = L.length, out = [];   /* CCW (area>0): normal luar = (dy,-dx) */
+    for (var i = 0; i < n; i++){
+      var p0 = L[(i + n - 1) % n], p1 = L[i], p2 = L[(i + 1) % n];
+      var ax = p1[0] - p0[0], ay = p1[1] - p0[1], bx = p2[0] - p1[0], by = p2[1] - p1[1], la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1;
+      var n1x = sgn * ay / la, n1y = -sgn * ax / la, n2x = sgn * by / lb, n2y = -sgn * bx / lb;
+      var mx = n1x + n2x, my = n1y + n2y, ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml;
+      var cosHalf = Math.max(0.5, (n1x * mx + n1y * my)); var d = off / cosHalf;
+      out.push([p1[0] + mx * d, p1[1] + my * d, p1[2]]);
+    }
+    return out;
+  }
+  /* pecah loop jadi garis berarah. mode: auto (turun dari titik tertinggi ke titik keluar, 2 cabang) | cw | ccw */
+  function arcs(L, mode, outletXY){
+    var n = L.length, iH = 0, iO = 0, i;
+    for (i = 1; i < n; i++){ if (L[i][2] > L[iH][2]) iH = i; if (L[i][2] < L[iO][2]) iO = i; }
+    if (outletXY){ var bd = Infinity; for (i = 0; i < n; i++){ var d = Math.hypot(L[i][0] - outletXY[0], L[i][1] - outletXY[1]); if (d < bd){ bd = d; iO = i; } } }
+    var cwSign = areaSigned(L) > 0 ? -1 : 1;   /* arah indeks yang searah jarum jam (di sistem x=timur,y=utara) */
+    function walk(from, to, step){ var r = [L[from]], k = from, g = 0; while (k !== to && g++ <= n){ k = (k + step + n) % n; r.push(L[k]); } return r; }
+    if (mode === 'cw' || mode === 'ccw'){
+      var st = mode === 'cw' ? cwSign : -cwSign, start = outletXY ? iO : iH, r = [L[start]], k = start;
+      for (i = 0; i < n; i++){ k = (k + st + n) % n; r.push(L[k]); } return [r];
+    }
+    if (iH === iO) return [walk(iH, iH, 1).concat([L[iH]])];
+    return [walk(iH, iO, 1), walk(iH, iO, -1)];
+  }
+
+  /* ── 2c. batas objek dari raster model tinggi: tutup celah → isi lubang → telusuri tepi luar tiap komponen ── */
+  function maskLoops(D){
+    var nx = D.nx, ny = D.ny, n = nx * ny, z = D.z, cell = D.cell, i, x, y;
+    var m = new Uint8Array(n); for (i = 0; i < n; i++) m[i] = z[i] === z[i] ? 1 : 0;
+    var r = Math.max(1, Math.min(6, Math.round(3 / cell)));
+    function morph(src, rad, dil){
+      var tmp = new Uint8Array(n), out = new Uint8Array(n), v;
+      for (y = 0; y < ny; y++) for (x = 0; x < nx; x++){ v = dil ? 0 : 1; for (var k = -rad; k <= rad; k++){ var xx = x + k, a = (xx < 0 || xx >= nx) ? (dil ? 0 : 0) : src[y * nx + xx]; if (dil){ if (a){ v = 1; break; } } else { if (!a){ v = 0; break; } } } tmp[y * nx + x] = v; }
+      for (y = 0; y < ny; y++) for (x = 0; x < nx; x++){ v = dil ? 0 : 1; for (var k2 = -rad; k2 <= rad; k2++){ var yy = y + k2, b = (yy < 0 || yy >= ny) ? 0 : tmp[yy * nx + x]; if (dil){ if (b){ v = 1; break; } } else { if (!b){ v = 0; break; } } } out[y * nx + x] = v; }
+      return out;
+    }
+    m = morph(morph(m, r, true), r, false);
+    /* isi lubang: latar yang tak terhubung ke tepi grid */
+    var bg = new Uint8Array(n), st = [];
+    function push(p){ if (!m[p] && !bg[p]){ bg[p] = 1; st.push(p); } }
+    for (x = 0; x < nx; x++){ push(x); push((ny - 1) * nx + x); } for (y = 0; y < ny; y++){ push(y * nx); push(y * nx + nx - 1); }
+    while (st.length){ var p = st.pop(), px = p % nx, py = (p - px) / nx; if (px > 0) push(p - 1); if (px < nx - 1) push(p + 1); if (py > 0) push(p - nx); if (py < ny - 1) push(p + nx); }
+    for (i = 0; i < n; i++) if (!bg[i]) m[i] = 1;
+    /* komponen */
+    var lab = new Int32Array(n), id = 0, comps = [];
+    for (i = 0; i < n; i++){
+      if (!m[i] || lab[i]) continue;
+      id++; var stack = [i], cnt = 0; lab[i] = id;
+      while (stack.length){ var q = stack.pop(), qx = q % nx, qy = (q - qx) / nx; cnt++;
+        for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++){ if (!dx && !dy) continue; var ax = qx + dx, ay = qy + dy; if (ax < 0 || ay < 0 || ax >= nx || ay >= ny) continue; var qq = ay * nx + ax; if (m[qq] && !lab[qq]){ lab[qq] = id; stack.push(qq); } } }
+      comps.push({ id: id, start: i, cnt: cnt });
+    }
+    var dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+    function zNear(ix, iy){
+      for (var rad = 0; rad <= 6; rad++) for (var dy = -rad; dy <= rad; dy++) for (var dx = -rad; dx <= rad; dx++){
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue; var ax = ix + dx, ay = iy + dy; if (ax < 0 || ay < 0 || ax >= nx || ay >= ny) continue; var v = z[ay * nx + ax]; if (v === v) return v; }
+      return NaN;
+    }
+    var loops = [];
+    comps.forEach(function(c){
+      if (c.cnt < 12) return;
+      var sx = c.start % nx, sy = (c.start - sx) / nx, cx = sx, cy = sy, d = 0, first = -1, pts = [], guard = 0, limit = c.cnt * 4 + 16;
+      pts.push([cx, cy]);
+      while (guard++ < limit){
+        var found = -1;
+        for (var k = 0; k < 8; k++){ var dd = (d + 6 + k) % 8, ax = cx + dirs[dd][0], ay = cy + dirs[dd][1]; if (ax >= 0 && ay >= 0 && ax < nx && ay < ny && lab[ay * nx + ax] === c.id){ found = dd; break; } }
+        if (found < 0) break;
+        if (first < 0) first = found; else if (cx === sx && cy === sy && found === first) break;
+        d = found; cx += dirs[d][0]; cy += dirs[d][1]; pts.push([cx, cy]);
+      }
+      if (pts.length > 1 && pts[pts.length - 1][0] === sx && pts[pts.length - 1][1] === sy) pts.pop();
+      if (pts.length < 6) return;
+      loops.push(pts.map(function(q){ var zz = zNear(q[0], q[1]); return [(q[0] + 0.5) * cell, (q[1] + 0.5) * cell, zz]; }).filter(function(p){ return p[2] === p[2]; }));
+    });
+    return loops;
+  }
+  /* ── 3. buat/hapus item garis ── */
+  function flowItems(){ return (typeof _lines !== 'undefined' ? _lines : []).filter(function(l){ return l.flowGen; }); }
+  function removeFlow(flag){
+    flag = flag || 'flowGen';
+    var del = (typeof _lines !== 'undefined' ? _lines : []).filter(function(l){ return l[flag]; }); if (!del.length) return 0;
+    del.forEach(function(l){
+      try{ if (l.layer && _map.hasLayer(l.layer)) _map.removeLayer(l.layer); }catch(e){}
+      try{ if (l._labelMarker) _map.removeLayer(l._labelMarker); }catch(e){}
+      try{ if (l._leaderLine) _map.removeLayer(l._leaderLine); }catch(e){}
+    });
+    _lines = _lines.filter(function(l){ return !l[flag]; });
+    return del.length;
+  }
+  function readStyle(){
+    function v(id, d){ var e = $(id); var n = e ? parseFloat(String(e.value).replace(',', '.')) : NaN; return isFinite(n) ? n : d; }
+    return { color: ($('fl-color') && $('fl-color').value) || '#ef4444', weight: v('fl-w', 2), lineStyle: ($('fl-st') && $('fl-st').value) || 'arrow-repeat-dense', arrowSize: v('fl-as', 0.7), arrowGapM: Math.max(0, v('fl-ag', 0)) };
+  }
+  function addLines(D, res, st, startNo){
+    var made = [], zoom = _map ? _map.getZoom() : 0, n = startNo || 1;
+    res.lines.forEach(function(L, idx){
+      var pts = L.map(function(p){ return [Math.round((D.minLat + p[1] / D.ky) * 1e7) / 1e7, Math.round((D.minLng + p[0] / D.kx) * 1e7) / 1e7]; });
+      if (pts.length < 2) return;
+      var item = { id: 'line_' + (_uid++), name: 'Aliran ' + (n + idx), color: st.color, points: pts, lineStyle: st.lineStyle, weight: st.weight, opacity: 90,
+        arrowSize: st.arrowSize, arrowGapM: st.arrowGapM, zoomRef: zoom, flowGen: true, layer: null,
+        legendName: idx === 0 ? 'Arah aliran air hujan' : undefined, legendHidden: idx !== 0 };
+      item.layer = _buildLineLayer(pts, item); item.layer.addTo(_map);
+      if (item.layer._mainPolyline) item.layer._mainPolyline.bindPopup(_lineBuildPopupHtml(item));
+      _lines.push(item); made.push(item);
+    });
+    return made;
+  }
+  function restyleAll(){
+    var st = readStyle(), arr = flowItems();
+    arr.forEach(function(l){
+      l.color = st.color; l.weight = st.weight; l.lineStyle = st.lineStyle; l.arrowSize = st.arrowSize; l.arrowGapM = st.arrowGapM;
+      if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l);
+    });
+    if (arr.length){ if (typeof petaRenderShapesList === 'function') petaRenderShapesList(); if (typeof _persist === 'function') _persist(); }
+    return arr.length;
+  }
+
+  /* ── 4. UI ── */
+  function css(){
+    if ($('fl-css')) return; var s = document.createElement('style'); s.id = 'fl-css';
+    s.textContent = '#flow-panel{position:absolute;right:12px;top:12px;z-index:853;width:320px;max-height:calc(100% - 24px);overflow-y:auto;overflow-x:hidden;display:none;flex-direction:column;gap:0;padding:0;background:var(--card);color:var(--txt);border:1px solid var(--rg-line,var(--brd));border-radius:10px;box-shadow:var(--shd);font-size:12px;line-height:1.45}'
+    + '#flow-panel>*{flex-shrink:0}#flow-panel.on{display:flex}'
+    + '#flow-panel .fl-h{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 6px;position:sticky;top:0;background:var(--card);z-index:2}#flow-panel .fl-h b{font-size:13.5px;font-weight:700;color:var(--txt)}'
+    + '#flow-panel .fl-x{width:28px;height:28px;padding:0!important;justify-content:center;border-color:transparent!important;background:transparent!important;color:var(--txt2)}#flow-panel .fl-x:hover{background:var(--sg3)!important}'
+    + '#flow-panel .fl-body{display:flex;flex-direction:column;gap:12px;padding:0 14px 12px}'
+    + '#flow-panel .fl-hint{color:var(--txt2);font-size:11.5px}'
+    + '#flow-panel .fl-info{padding:8px 10px;border-radius:8px;background:var(--sg3);color:var(--txt);font-size:12px;line-height:1.45;overflow-wrap:anywhere}#flow-panel .fl-info.err{background:rgba(239,68,68,.12);color:#b91c1c}'
+    + 'html[data-theme=dark] #flow-panel .fl-info.err{color:#fca5a5}'
+    + '#flow-panel .fl-sec{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--rg-line,var(--brd))}'
+    + '#flow-panel .fl-t{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}'
+    + '#flow-panel .fl-f{display:grid;grid-template-columns:116px minmax(0,1fr);gap:8px;align-items:center}#flow-panel .fl-f>label,#flow-panel .fl-f>span.l{color:var(--txt2)}'
+    + '#flow-panel .fl-c{display:flex;align-items:center;gap:8px;min-width:0}#flow-panel .fl-c input[type=range]{flex:1;min-width:0}#flow-panel .fl-c .v{flex:0 0 40px;text-align:right;font-variant-numeric:tabular-nums;color:var(--txt2)}'
+    + '#flow-panel input[type=number],#flow-panel select{height:28px;font-size:12px;padding:0 8px;border:1px solid var(--rg-line,var(--brd));border-radius:6px;background:var(--inp);color:var(--txt);min-width:0;width:100%;box-sizing:border-box}'
+    + '#flow-panel input[type=color]{width:100%;height:28px;padding:2px;border:1px solid var(--rg-line,var(--brd));border-radius:6px;background:var(--inp);cursor:pointer}'
+    + '#flow-panel button{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:30px;padding:0 12px;font-size:12px;cursor:pointer;border:1px solid var(--rg-line,var(--brd));border-radius:6px;background:var(--card);color:var(--txt)}'
+    + '#flow-panel button:hover:not(:disabled){border-color:var(--sg)}#flow-panel button.pri{background:var(--sg);color:var(--accent-fg,#fff);border-color:var(--sg);font-weight:600}#flow-panel button:disabled{opacity:.5;cursor:not-allowed}'
+    + '#flow-panel label.fl-ck{display:flex;gap:8px;align-items:center;cursor:pointer;color:var(--txt2)}'
+    + '#flow-panel .fl-tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid var(--rg-line,var(--brd))}#flow-panel .fl-tabs button{height:32px;border:0!important;border-bottom:2px solid transparent!important;border-radius:0!important;background:transparent!important;color:var(--txt2);font-weight:500}#flow-panel .fl-tabs button[aria-selected=true]{color:var(--sg);border-bottom-color:var(--sg)!important;font-weight:600}#flow-panel .fl-info.ok{background:rgba(15,118,110,.12);color:#0b5f58}#flow-panel .fl-info.warn{background:rgba(217,119,6,.14);color:#7c2d12}#flow-panel #pp-res,#flow-panel #pp-pts{white-space:pre-line}html[data-theme=dark] #flow-panel .fl-info.ok{color:#5eead4}html[data-theme=dark] #flow-panel .fl-info.warn{color:#fcd34d}#flow-panel .fl-pane{display:flex;flex-direction:column;padding-top:12px}#flow-panel .fl-pane[hidden]{display:none}#flow-panel .fl-pane>*{flex-shrink:0}#flow-panel .fl-foot{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 14px 12px;background:var(--card);border-top:1px solid var(--rg-line,var(--brd));z-index:2}#flow-panel .fl-foot .pri{flex:1}';
+    document.head.appendChild(s);
+  }
+  function build(){
+    if (F.built) return; css();
+    var wrap = $('peta-map-wrap') || document.body, p = document.createElement('div'); p.id = 'flow-panel';
+    var opts = (typeof LINE_STYLE_OPTIONS !== 'undefined' ? LINE_STYLE_OPTIONS : [{ value: 'arrow-repeat-dense', label: 'Panah Berulang Rapat' }]).map(function(o){ return '<option value="' + o.value + '"' + (o.value === 'arrow-repeat-dense' ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('');
+    p.innerHTML = '<div class="fl-h"><b>💧 Aliran Air Hujan</b><button class="fl-x" id="fl-x" title="Tutup" aria-label="Tutup">✕</button></div>'
+      + '<div class="fl-tabs" role="tablist"><button type="button" role="tab" id="fl-t1" aria-selected="true">Aliran hujan</button><button type="button" role="tab" id="fl-t2" aria-selected="false">Perimeter</button><button type="button" role="tab" id="fl-t3" aria-selected="false">Rute pipa</button></div>'
+      + '<div class="fl-pane" id="fl-p1"><div class="fl-body">'
+      + '<div class="fl-hint">Arah aliran air hujan di atas permukaan DXF yang tampil. Hasilnya garis biasa: titiknya bisa diedit, gayanya diubah, atau dihapus.</div>'
+      + '<div class="fl-info" id="fl-info" role="status">Siap.</div>'
+      + '<div class="fl-sec"><div class="fl-t">Kerapatan</div>'
+      + '<div class="fl-f"><label for="fl-sp">Jarak antar garis</label><div class="fl-c"><input type="range" id="fl-sp" min="3" max="150" step="1" value="25"><input type="number" id="fl-spn" min="1" max="500" step="1" value="25" style="flex:0 0 58px;width:58px"></div></div>'
+      + '<div class="fl-hint">Kecil = rapat &amp; banyak, besar = jarang. Lepas slider, hasil langsung diperbarui.</div></div>'
+      + '<div class="fl-sec"><div class="fl-t">Pelacakan</div>'
+      + '<div class="fl-f"><label for="fl-ml">Panjang min. (m)</label><input type="number" id="fl-ml" min="0" step="1" value="15"></div>'
+      + '<div class="fl-f"><label for="fl-ms">Kemiringan min. (%)</label><input type="number" id="fl-ms" min="0" step="0.5" value="1"></div>'
+      + '<div class="fl-f"><label for="fl-fj">Lompati datar (m)</label><input type="number" id="fl-fj" min="0" step="5" value="30"></div>'
+      + '<div class="fl-f"><label for="fl-mx">Maks. garis</label><input type="number" id="fl-mx" min="10" max="2000" step="10" value="400"></div>'
+      + '<div class="fl-f"><label for="fl-res">Detail permukaan</label><select id="fl-res"><option value="coarse">Cepat (kasar)</option><option value="mid" selected>Sedang</option><option value="fine">Halus (lambat)</option></select></div></div>'
+      + '<div class="fl-sec"><div class="fl-t">Gaya garis</div>'
+      + '<div class="fl-f"><label for="fl-color">Warna</label><input type="color" id="fl-color" value="#ef4444"></div>'
+      + '<div class="fl-f"><label for="fl-st">Tipe</label><select id="fl-st">' + opts + '</select></div>'
+      + '<div class="fl-f"><label for="fl-w">Ketebalan</label><div class="fl-c"><input type="range" id="fl-w" min="1" max="6" step="0.5" value="2"><span class="v" id="fl-wv">2</span></div></div>'
+      + '<div class="fl-f"><label for="fl-as">Ukuran panah</label><div class="fl-c"><input type="range" id="fl-as" min="0.5" max="2" step="0.1" value="0.7"><span class="v" id="fl-asv">0.7×</span></div></div>'
+      + '<div class="fl-f"><label for="fl-ag">Jarak panah (m)</label><input type="number" id="fl-ag" min="0" step="5" value="40"></div>'
+      + '<label class="fl-ck"><input type="checkbox" id="fl-rep" checked> Ganti hasil generate sebelumnya</label></div>'
+      + '</div>'
+      + '<div class="fl-foot"><button class="pri" id="fl-go">Generate aliran</button><button id="fl-del">Hapus semua</button></div></div>'
+      + '<div class="fl-pane" id="fl-p2" hidden><div class="fl-body">'
+      + '<div class="fl-hint">Saluran drainase menyusuri batas (perimeter) objek DXF. Arah otomatis mengikuti elevasi: air turun dari titik tertinggi ke titik keluar (terendah), terbagi dua cabang. Arah bisa diatur manual.</div>'
+      + '<div class="fl-info" id="dr-info" role="status">Siap. Tampilkan layer DXF lalu klik "Buat drainase".</div>'
+      + '<div class="fl-sec"><div class="fl-t">Arah</div>'
+      + '<div class="fl-f"><label for="dr-mode">Mode arah</label><select id="dr-mode"><option value="auto" selected>Otomatis: turun ke titik keluar</option><option value="cw">Searah jarum jam</option><option value="ccw">Berlawanan jarum jam</option></select></div>'
+      + '<div class="fl-f"><span class="l">Titik keluar</span><div class="fl-c"><button type="button" id="dr-pick" style="flex:1">Pilih di peta</button><button type="button" id="dr-clr" title="Kembali ke titik terendah otomatis">Otomatis</button></div></div>'
+      + '<div class="fl-hint" id="dr-ohint">Titik keluar: terendah otomatis. Klik "Pilih di peta" lalu klik dekat batas DXF untuk memindahkannya.</div></div>'
+      + '<div class="fl-sec"><div class="fl-t">Bentuk</div>'
+      + '<div class="fl-f"><label for="dr-off">Geser dari tepi (m)</label><input type="number" id="dr-off" step="0.5" value="0"></div>'
+      + '<div class="fl-hint">Positif = keluar dari batas, negatif = ke dalam.</div>'
+      + '<div class="fl-f"><label for="dr-simp">Penyederhanaan (m)</label><input type="number" id="dr-simp" min="0" step="0.5" value="2"></div></div>'
+      + '<div class="fl-sec"><div class="fl-t">Gaya garis</div>'
+      + '<div class="fl-f"><label for="dr-color">Warna</label><input type="color" id="dr-color" value="#0ea5e9"></div>'
+      + '<div class="fl-f"><label for="dr-w">Ketebalan</label><div class="fl-c"><input type="range" id="dr-w" min="1" max="8" step="0.5" value="3"><span class="v" id="dr-wv">3</span></div></div>'
+      + '<div class="fl-f"><label for="dr-ag">Jarak panah (m)</label><input type="number" id="dr-ag" min="0" step="5" value="50"></div></div>'
+      + '</div><div class="fl-foot"><button class="pri" id="dr-go">Buat drainase</button><button id="dr-rev" title="Balik arah semua garis drainase">Balik arah</button><button id="dr-del">Hapus</button></div></div>'
+      + '<div class="fl-pane" id="fl-p3" hidden><div class="fl-body">'
+      + '<div class="fl-hint">Cari jalur pipa dari A ke B yang sebisa mungkin menurun (gravitasi) dan sedikit belokan. Hasil paling akurat dengan layer TIF/DEM atau DXF kontur. Jika air harus naik, hasilnya akan menyebutkan berapa tinggi dan di mana.</div>'
+      + '<div class="fl-info" id="pp-res" role="status">Pilih titik A (hulu) dan B (hilir) di peta.</div>'
+      + '<div class="fl-sec"><div class="fl-t">Titik</div>'
+      + '<div class="fl-f"><span class="l">Titik A (hulu)</span><button type="button" id="pp-a">Pilih di peta</button></div>'
+      + '<div class="fl-f"><span class="l">Titik B (hilir)</span><button type="button" id="pp-b">Pilih di peta</button></div>'
+      + '<div class="fl-hint" id="pp-pts">A: belum dipilih\nB: belum dipilih</div>'
+      + '<div class="fl-c"><button type="button" id="pp-sw" style="flex:1">Tukar A dan B</button></div></div>'
+      + '<div class="fl-sec"><div class="fl-t">Kriteria</div>'
+      + '<div class="fl-f"><label for="pp-smin">Kemiringan min (%)</label><input type="number" id="pp-smin" min="0" step="0.1" value="1"></div>'
+      + '<div class="fl-hint">Bagian yang lebih landai dari ini dihitung kurang mengalir.</div>'
+      + '<div class="fl-f"><label for="pp-smax">Kemiringan maks (%)</label><input type="number" id="pp-smax" min="1" step="1" value="25"></div>'
+      + '<div class="fl-hint">Bagian yang lebih curam dihindari, dan jika tetap dilalui akan ditandai ungu.</div>'
+      + '<label class="fl-ck"><input type="checkbox" id="pp-drop"> Izinkan terjun lurus (opsional)</label>'
+      + '<div class="fl-hint">Jika aktif, jalur boleh lurus menurun curam (sumur terjun) tanpa dihindari. Bila garis lurus A ke B menurun terus tanpa tanjakan, garis lurus itu yang dipakai.</div>'
+      + '<div class="fl-f"><label for="pp-bend">Hindari belokan</label><select id="pp-bend"><option value="0.5">Rendah</option><option value="1.5" selected>Sedang</option><option value="4">Tinggi</option></select></div>'
+      + '<div class="fl-f"><label for="pp-res-q">Ketelitian</label><select id="pp-res-q"><option value="12000">Cepat</option><option value="30000" selected>Sedang</option><option value="60000">Halus</option></select></div>'
+      + '<div class="fl-f"><label for="pp-color">Warna rute</label><input type="color" id="pp-color" value="#1d4ed8"></div></div>'
+      + '</div><div class="fl-foot"><button class="pri" id="pp-go">Cari rute</button><button id="pp-prof" title="Buka profil elevasi rute">Profil</button><button id="pp-del">Hapus</button></div></div>';
+    wrap.appendChild(p); F.built = true;
+    $('fl-x').onclick = close;
+    var sp = $('fl-sp'), spn = $('fl-spn');
+    sp.oninput = function(){ spn.value = sp.value; };
+    sp.onchange = function(){ if (flowItems().length) generate(); };
+    spn.onchange = function(){ var v = Math.max(1, Math.min(500, parseFloat(spn.value) || 25)); spn.value = v; sp.value = Math.min(150, v); if (flowItems().length) generate(); };
+    ['fl-color', 'fl-st'].forEach(function(i){ $(i).addEventListener('input', restyleAll); });
+    $('fl-w').addEventListener('input', function(){ $('fl-wv').textContent = this.value; restyleAll(); });
+    $('fl-as').addEventListener('input', function(){ $('fl-asv').textContent = parseFloat(this.value).toFixed(1) + '×'; restyleAll(); });
+    $('fl-ag').addEventListener('change', restyleAll);
+    ['fl-ml', 'fl-ms', 'fl-mx', 'fl-res', 'fl-fj'].forEach(function(i){ $(i).addEventListener('change', function(){ if (flowItems().length) generate(); }); });
+    function tab(n){ [1, 2, 3].forEach(function(k){ $('fl-t' + k).setAttribute('aria-selected', String(k === n)); $('fl-p' + k).hidden = k !== n; }); }
+    $('fl-t1').onclick = function(){ tab(1); }; $('fl-t2').onclick = function(){ tab(2); }; $('fl-t3').onclick = function(){ tab(3); };
+    $('pp-a').onclick = function(){ ppPick('A'); }; $('pp-b').onclick = function(){ ppPick('B'); };
+    $('pp-sw').onclick = ppSwap; $('pp-go').onclick = ppRoute; $('pp-del').onclick = ppClear;
+    $('pp-prof').onclick = function(){ var l = (_lines || []).find(function(x){ return x.pipeGen && !x.pipeWarn; }); if (!l){ ppRes('Belum ada rute. Klik "Cari rute" dulu.', 'err'); return; } if (typeof elevOpenModal === 'function') elevOpenModal(l.id); };
+    ['pp-smin', 'pp-smax', 'pp-drop', 'pp-bend', 'pp-res-q'].forEach(function(i){ $(i).addEventListener('change', function(){ if (PP.A && PP.B && (_lines || []).some(function(l){ return l.pipeGen; })) ppRoute(); }); });
+    $('pp-color').addEventListener('input', function(){ (_lines || []).forEach(function(l){ if (l.pipeGen && !l.pipeWarn){ l.color = $('pp-color').value; if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l); } }); done(); });
+    $('dr-go').onclick = function(){ drain(); };
+    $('dr-del').onclick = function(){
+      var n = (_lines || []).filter(function(l){ return l.drainGen; }).length; if (!n){ dinfo('Belum ada drainase.'); return; }
+      if (!confirm('Hapus ' + n + ' garis drainase perimeter?')) return;
+      removeFlow('drainGen'); done(); dinfo('✓ ' + n + ' garis drainase dihapus.');
+    };
+    $('dr-rev').onclick = function(){
+      var arr = (_lines || []).filter(function(l){ return l.drainGen; }); if (!arr.length){ dinfo('Belum ada drainase.'); return; }
+      arr.forEach(function(l){ l.points = l.points.slice().reverse(); if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l); });
+      done(); dinfo('✓ Arah ' + arr.length + ' garis dibalik.');
+    };
+    ['dr-mode', 'dr-off', 'dr-simp'].forEach(function(i){ $(i).addEventListener('change', function(){ if ((_lines || []).some(function(l){ return l.drainGen; })) drain(); }); });
+    $('dr-w').addEventListener('input', function(){ $('dr-wv').textContent = this.value; restyleDrain(); });
+    $('dr-color').addEventListener('input', restyleDrain); $('dr-ag').addEventListener('change', restyleDrain);
+    $('dr-pick').onclick = pickOutlet;
+    $('dr-clr').onclick = function(){ setOutlet(null); if ((_lines || []).some(function(l){ return l.drainGen; })) drain(); };
+    $('fl-go').onclick = function(){ generate(); };
+    $('fl-del').onclick = function(){
+      var n = flowItems().length; if (!n){ info('Belum ada garis aliran.'); return; }
+      if (!confirm('Hapus ' + n + ' garis aliran hasil generate?')) return;
+      removeFlow(); done(); info('✓ ' + n + ' garis aliran dihapus.');
+    };
+  }
+  function info(t, err){ var e = $('fl-info'); if (e){ e.textContent = t; e.className = 'fl-info' + (err ? ' err' : ''); } }
+  function done(){
+    if (typeof _layerOrderSync === 'function') _layerOrderSync();
+    if (typeof petaRenderShapesList === 'function') petaRenderShapesList();
+    if (typeof _persist === 'function') _persist();
+  }
+  function setBusy(b){ F.busy = b; ['fl-go', 'fl-del'].forEach(function(i){ var e = $(i); if (e) e.disabled = b; }); }
+  async function generate(){
+    if (F.busy){ F.again = true; return; }
+    if (typeof _map === 'undefined' || !_map) return;
+    setBusy(true);
+    try{
+      var lays = dxfLayers(); if (!lays.length) throw new Error('Tidak ada layer DXF yang tampil. Upload/tampilkan DXF dulu.');
+      var resKey = $('fl-res').value, sg = surfSig();
+      if (!F.dem || F.sig !== sg || F.res !== resKey){
+        info('Membaca permukaan DXF…');
+        F.dem = null; F.dem = await buildDem(resKey, info); F.sig = sg; F.res = resKey;
+      }
+      var D = F.dem, o = {
+        spacing: Math.max(1, parseFloat($('fl-spn').value) || 25), minLen: Math.max(0, parseFloat($('fl-ml').value) || 0),
+        minSlope: Math.max(0, parseFloat(String($('fl-ms').value).replace(',', '.')) || 0), flatJump: Math.max(0, parseFloat($('fl-fj').value) || 0), maxLines: Math.max(10, Math.min(2000, parseInt($('fl-mx').value, 10) || 400))
+      };
+      var res = await trace(D, o, info);
+      if (!res.lines.length) throw new Error('Tidak ada aliran yang terbentuk. Coba jarak antar garis lebih kecil, atau kemiringan minimum lebih kecil.');
+      var replaced = 0;
+      if ($('fl-rep').checked) replaced = removeFlow();
+      var made = addLines(D, res, readStyle(), 1);
+      done();
+      info('✓ ' + made.length + ' garis aliran' + (replaced ? ' (menggantikan ' + replaced + ')' : '') + ' · jarak ' + o.spacing + ' m · beda tinggi ' + (D.zmax - D.zmin).toFixed(1) + ' m' + (res.capped ? ' · dibatasi maks. ' + o.maxLines + ' garis, naikkan batas atau perbesar jarak' : ''));
+      if (typeof toast === 'function') toast('💧 ' + made.length + ' garis aliran dibuat — bisa diedit seperti garis biasa', 'ok');
+    }catch(e){ console.error('[Aliran air]', e); info('⚠ ' + (e && e.message || e), true); }
+    setBusy(false);
+    if (F.again){ F.again = false; generate(); }
+  }
+
+  /* ── 6. rute pipa gravitasi A→B ── */
+  var PP = { A: null, B: null, mk: {}, busy: false };
+  function ppRes(t, kind){ var e = $('pp-res'); if (e){ e.textContent = t; e.className = 'fl-info' + (kind ? ' ' + kind : ''); } }
+  function fm(n, dp){ return Number(n).toLocaleString('id-ID', { minimumFractionDigits: dp, maximumFractionDigits: dp }); }
+  function ppHandles(){
+    var src = _elevAvailableSources(); if (!src.length) return [];
+    var sel = (_elevSelectedSources && _elevSelectedSources.length) ? _elevSelectedSources : src.map(function(x){ return { kind: x.kind, id: x.id }; });
+    var keys = src.map(function(x){ return x.kind + ':' + x.id; });
+    sel = sel.filter(function(x){ return keys.indexOf(x.kind + ':' + x.id) >= 0; });
+    if (!sel.length) sel = src.map(function(x){ return { kind: x.kind, id: x.id }; });
+    return _elevBuildSourceHandles(sel);
+  }
+  function ppPts(){
+    var H = ppHandles(), out = [];
+    ['A', 'B'].forEach(function(k){
+      var p = PP[k]; if (!p){ out.push(k + ': belum dipilih'); return; }
+      var e = H.length ? _elevSampleMosaic(H, p[0], p[1]).elev : null;
+      out.push(k + ': ' + p[0].toFixed(5) + ', ' + p[1].toFixed(5) + (e === null ? ' · tanpa data elevasi' : ' · elevasi ' + fm(e, 1) + ' m'));
+    });
+    $('pp-pts').textContent = out.join('\n');
+  }
+  function ppSet(k, ll){
+    PP[k] = ll;
+    if (PP.mk[k]){ try{ _map.removeLayer(PP.mk[k]); }catch(e){} PP.mk[k] = null; }
+    if (ll){
+      PP.mk[k] = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 2, fillColor: k === 'A' ? '#0f766e' : '#1d4ed8', fillOpacity: 1 }).addTo(_map);
+      PP.mk[k].bindTooltip(k, { permanent: true, direction: 'top', offset: [0, -6] });
+    }
+    ppPts();
+  }
+  function ppPick(k){
+    if (!_map) return;
+    ppRes('Klik titik ' + k + ' di peta. Esc untuk batal.');
+    var el = _map.getContainer(); el.style.cursor = 'crosshair';
+    function off(){ el.style.cursor = ''; _map.off('click', onClick); document.removeEventListener('keydown', onKey, true); }
+    function onClick(e){ off(); ppSet(k, [e.latlng.lat, e.latlng.lng]); ppRes(PP.A && PP.B ? 'Titik siap. Klik "Cari rute".' : 'Pilih titik ' + (k === 'A' ? 'B' : 'A') + ' juga.'); }
+    function onKey(e){ if (e.key === 'Escape'){ off(); ppRes('Pemilihan dibatalkan.'); } }
+    _map.on('click', onClick); document.addEventListener('keydown', onKey, true);
+  }
+  function ppSwap(){ var a = PP.A, b = PP.B; ppSet('A', b); ppSet('B', a); if (PP.A && PP.B) ppRoute(); }
+  function ppClear(){
+    var n = removeFlow('pipeGen'); ppSet('A', null); ppSet('B', null); done();
+    ppRes(n ? 'Rute dihapus. Pilih titik A dan B lagi.' : 'Pilih titik A (hulu) dan B (hilir) di peta.');
+  }
+  function Heap(){ this.k = []; this.v = []; }
+  Heap.prototype.push = function(key, val){ var k = this.k, v = this.v, i = k.length; k.push(key); v.push(val); while (i > 0){ var p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; } k[i] = key; v[i] = val; };
+  Heap.prototype.pop = function(){ var k = this.k, v = this.v, rv = v[0], lk = k.pop(), lv = v.pop(), n = k.length; if (n > 0){ var i = 0; for (;;){ var l = 2 * i + 1; if (l >= n) break; var r = l + 1, m = (r < n && k[r] < k[l]) ? r : l; if (k[m] >= lk) break; k[i] = k[m]; v[i] = v[m]; i = m; } k[i] = lk; v[i] = lv; } return rv; };
+  var DX = [1, 1, 0, -1, -1, -1, 0, 1, 2, 1, -1, -2, -2, -1, 1, 2], DY = [0, 1, 1, 1, 0, -1, -1, -1, 1, 2, 2, 1, -1, -2, -2, -1];
+  var ANG = DX.map(function(x, i){ return Math.atan2(DY[i], x); }), LEN = DX.map(function(x, i){ return Math.hypot(x, DY[i]); });
+  /* profil sepanjang polilinear [[x,y],...] (meter lokal) */
+  function ppProfile(H, pts, step, toLL){
+    var d = [], z = [], miss = 0, acc = 0;
+    for (var i = 0; i < pts.length - 1; i++){
+      var a = pts[i], b = pts[i + 1], sl = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(sl / step));
+      for (var k = (i === 0 ? 0 : 1); k <= n; k++){
+        var f = k / n, ll = toLL(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f), e = _elevSampleMosaic(H, ll[0], ll[1]).elev;
+        if (e === null || !isFinite(e)){ miss++; continue; }
+        d.push(acc + sl * f); z.push(e);
+      }
+      acc += sl;
+    }
+    return { d: d, z: z, miss: miss, len: acc };
+  }
+  /* tanjakan = pendakian berurutan ≥0,3 m; turun >0,3 m menutupnya */
+  function ppRuns(P){
+    var runs = [], run = null, i;
+    for (i = 1; i < P.z.length; i++){
+      var dz = P.z[i] - P.z[i - 1];
+      if (dz > 0){ if (!run) run = { i0: i - 1, rise: 0, dn: 0 }; run.rise += dz; run.i1 = i; run.dn = 0; }
+      else if (run){ run.dn += -dz; if (run.dn > 0.3){ if (run.rise >= 0.3) runs.push(run); run = null; } }
+    }
+    if (run && run.rise >= 0.3) runs.push(run);
+    return runs;
+  }
+  async function ppRoute(){
+    if (PP.busy) return;
+    if (!_map) return;
+    var ids = ['pp-go', 'pp-del', 'pp-sw'];
+    try{
+      var H = ppHandles();
+      if (!H.length) throw new Error('Belum ada sumber elevasi. Upload GeoTIFF/DEM atau DXF berisi kontur dulu.');
+      if (!PP.A || !PP.B) throw new Error('Pilih titik A dan B dulu.');
+      PP.busy = true; ids.forEach(function(i){ $(i).disabled = true; });
+      var A = PP.A, B = PP.B, lat0 = A[0], lng0 = A[1], ky = 110540, kx = 111320 * Math.cos(lat0 * Math.PI / 180);
+      var bx = (B[1] - lng0) * kx, by = (B[0] - lat0) * ky, dist = Math.hypot(bx, by);
+      if (dist < 5) throw new Error('Titik A dan B terlalu dekat.');
+      var smin = Math.max(0, parseFloat($('pp-smin').value) || 0) / 100, bendK = parseFloat($('pp-bend').value) || 1.5, maxCells = parseInt($('pp-res-q').value, 10) || 30000;
+      var smax = Math.max(0.01, (parseFloat($('pp-smax').value) || 25) / 100), allowDrop = $('pp-drop').checked;
+      var margin = Math.max(60, dist * 0.6), minx = Math.min(0, bx) - margin, maxx = Math.max(0, bx) + margin, miny = Math.min(0, by) - margin, maxy = Math.max(0, by) + margin;
+      var cell = Math.max(1, Math.sqrt((maxx - minx) * (maxy - miny) / maxCells)), nx = Math.ceil((maxx - minx) / cell) + 1, ny = Math.ceil((maxy - miny) / cell) + 1, nC = nx * ny;
+      function toLL(x, y){ return [lat0 + y / ky, lng0 + x / kx]; }
+      ppRes('Membaca elevasi (' + nC.toLocaleString('id-ID') + ' sel)…'); await tick();
+      var z = new Float32Array(nC), have = 0, i, j;
+      for (j = 0; j < ny; j++){
+        for (i = 0; i < nx; i++){ var ll = toLL(minx + i * cell, miny + j * cell), e = _elevSampleMosaic(H, ll[0], ll[1]).elev; if (e === null || !isFinite(e)) z[j * nx + i] = NaN; else { z[j * nx + i] = e; have++; } }
+        if (j % 12 === 0) await tick();
+      }
+      var zA = _elevSampleMosaic(H, A[0], A[1]).elev, zB = _elevSampleMosaic(H, B[0], B[1]).elev;
+      if (zA === null) throw new Error('Titik A di luar cakupan data elevasi.');
+      if (zB === null) throw new Error('Titik B di luar cakupan data elevasi.');
+      if (have < nC * 0.05) throw new Error('Data elevasi hampir tidak menutupi area antara A dan B.');
+      var direct = false;
+      if (allowDrop){
+        var st0 = Math.max(2, Math.min(cell / 2, dist / 150)), Pst = ppProfile(H, [[0, 0], [bx, by]], st0, toLL), rr = ppRuns(Pst);
+        direct = Pst.miss === 0 && Pst.z.length > 2 && rr.reduce(function(m, r){ return m + r.rise; }, 0) < 0.3 && zA >= zB;
+      }
+      var sc = Math.round((0 - minx) / cell), sr = Math.round((0 - miny) / cell), gc = Math.round((bx - minx) / cell), gr = Math.round((by - miny) / cell);
+      var start = sr * nx + sc, goal = gr * nx + gc;
+      z[start] = zA; z[goal] = zB;
+      var bendM = bendK * Math.max(cell * 3, dist * 0.02), UPW = 150;
+      var g = new Float32Array(nC * 16).fill(Infinity), prev = new Int32Array(nC * 16).fill(-1), closed = new Uint8Array(nC * 16), heap = new Heap(), d0;
+      for (d0 = 0; d0 < 16; d0++){ g[start * 16 + d0] = 0; heap.push(Math.hypot(sc - gc, sr - gr) * cell, start * 16 + d0); }
+      var endS = -1, steps = 0;
+      ppRes('Mencari jalur terbaik…'); await tick();
+      while (!direct && heap.k.length){
+        var st = heap.pop(); if (closed[st]) continue; closed[st] = 1;
+        var c = (st / 16) | 0, dd = st % 16, cx = c % nx, cy = (c - cx) / nx;
+        if (c === goal){ endS = st; break; }
+        var gs = g[st], z1 = z[c];
+        for (var q = 0; q < 16; q++){
+          var ax = cx + DX[q], ay = cy + DY[q]; if (ax < 0 || ay < 0 || ax >= nx || ay >= ny) continue;
+          var c2 = ay * nx + ax, z2 = z[c2]; if (z2 !== z2) continue;
+          var s2 = c2 * 16 + q; if (closed[s2]) continue;
+          var len = LEN[q] * cell, dz = z1 - z2, cost = len;
+          if (dz < 0) cost += -dz * UPW; else { var slp = dz / len; if (slp < smin) cost += len * 0.6 * (1 - slp / smin); else if (!allowDrop && slp > smax) cost += len * 2 * (slp / smax - 1); }
+          var da = Math.abs(ANG[q] - ANG[dd]); if (da > Math.PI) da = 2 * Math.PI - da;
+          cost += bendM * da / (Math.PI / 4);
+          var ng = gs + cost; if (ng < g[s2]){ g[s2] = ng; prev[s2] = st; heap.push(ng + Math.hypot(ax - gc, ay - gr) * cell, s2); }
+        }
+        if (++steps % 30000 === 0) await tick();
+      }
+      if (!direct && endS < 0) throw new Error('Tidak ada jalur di dalam area data elevasi. Sumber elevasi mungkin terputus antara A dan B.');
+      var pts;
+      if (direct){ pts = [[0, 0], [bx, by]]; } else {
+      var cellsP = []; for (var t = endS; t >= 0; t = prev[t]) cellsP.push(t);
+      cellsP.reverse();
+      /* ringkas: simpan titik tempat arah berubah */
+      var xy = cellsP.map(function(q){ var c3 = (q / 16) | 0; return [minx + (c3 % nx) * cell, miny + ((c3 - (c3 % nx)) / nx) * cell]; }), dirs = cellsP.map(function(q){ return q % 16; });
+      var pts = [xy[0]];
+      for (i = 1; i < xy.length - 1; i++){ if (dirs[i + 1] !== dirs[i]) pts.push(xy[i]); }
+      pts.push(xy[xy.length - 1]);
+      pts[0] = [0, 0]; pts[pts.length - 1] = [bx, by];
+      }
+      /* buang titik berimpit */
+      pts = pts.filter(function(p, k){ return k === 0 || Math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1]) > 0.01; });
+      var step = Math.max(2, Math.min(cell / 2, dist / 150));
+      var P = ppProfile(H, pts, step, toLL), runs = ppRuns(P), straight = ppProfile(H, [[0, 0], [bx, by]], step, toLL), sruns = ppRuns(straight);
+      function sum(a, f){ return a.reduce(function(m, r){ return m + f(r); }, 0); }
+      var rise = sum(runs, function(r){ return r.rise; }), srise = sum(sruns, function(r){ return r.rise; }), maxRun = runs.reduce(function(m, r){ return Math.max(m, r.rise); }, 0);
+      var steep = [], curS = null, k3;
+      for (k3 = 1; k3 < P.z.length; k3++){
+        var dl3 = P.d[k3] - P.d[k3 - 1], s3 = (P.z[k3 - 1] - P.z[k3]) / Math.max(dl3, 1e-6);
+        if (s3 > smax){ if (!curS) curS = { i0: k3 - 1, drop: 0 }; curS.drop += P.z[k3 - 1] - P.z[k3]; curS.i1 = k3; }
+        else if (curS){ if (curS.drop >= 0.5) steep.push(curS); curS = null; }
+      }
+      if (curS && curS.drop >= 0.5) steep.push(curS);
+      steep = steep.reduce(function(o, r){ var l = o[o.length - 1]; if (l && P.d[r.i0] - P.d[l.i1] < 20){ l.i1 = r.i1; l.drop += r.drop; } else o.push({ i0: r.i0, i1: r.i1, drop: r.drop }); return o; }, []);
+      var steepDrop = sum(steep, function(r){ return r.drop; });
+      var bends = 0, k2;
+      for (k2 = 1; k2 < pts.length - 1; k2++){ var a1 = Math.atan2(pts[k2][1] - pts[k2 - 1][1], pts[k2][0] - pts[k2 - 1][0]), a2 = Math.atan2(pts[k2 + 1][1] - pts[k2][1], pts[k2 + 1][0] - pts[k2][0]), df = Math.abs(a2 - a1); if (df > Math.PI) df = 2 * Math.PI - df; if (df > 0.35) bends++; }
+      var flatLen = 0, dnLen = 0;
+      for (k2 = 1; k2 < P.z.length; k2++){ var dl = P.d[k2] - P.d[k2 - 1], sl2 = (P.z[k2 - 1] - P.z[k2]) / Math.max(dl, 1e-6); if (sl2 >= 0){ dnLen += dl; if (sl2 < smin) flatLen += dl; } }
+      var L1 = P.len, drop = zA - zB, color = $('pp-color').value;
+      /* hapus rute lama, buat item baru */
+      removeFlow('pipeGen');
+      var zoom = _map.getZoom();
+      function mk(name, ptsXY, col, w, style, warn){
+        var ll = ptsXY.map(function(p){ var q = toLL(p[0], p[1]); return [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]; });
+        var item = { id: 'line_' + (_uid++), name: name, color: col, points: ll, lineStyle: style, weight: w, opacity: 95, arrowSize: 1, arrowGapM: 40, zoomRef: zoom, pipeGen: true, pipeWarn: !!warn, layer: null };
+        item.layer = _buildLineLayer(ll, item); item.layer.addTo(_map);
+        if (item.layer._mainPolyline) item.layer._mainPolyline.bindPopup(_lineBuildPopupHtml(item));
+        _lines.push(item); return item;
+      }
+      mk('Rute pipa A-B', pts, color, 4, 'arrow-repeat', false);
+      /* tanjakan: potong polilinear antara jarak i0..i1 */
+      function cut(d0, d1){
+        var out = [], acc = 0, k;
+        function at(dd){ var a = 0; for (var m = 0; m < pts.length - 1; m++){ var sl = Math.hypot(pts[m + 1][0] - pts[m][0], pts[m + 1][1] - pts[m][1]); if (dd <= a + sl || m === pts.length - 2){ var f = sl ? Math.min(1, Math.max(0, (dd - a) / sl)) : 0; return [pts[m][0] + (pts[m + 1][0] - pts[m][0]) * f, pts[m][1] + (pts[m + 1][1] - pts[m][1]) * f]; } a += sl; } return pts[pts.length - 1]; }
+        out.push(at(d0));
+        for (k = 1; k < pts.length - 1; k++){ acc += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (acc > d0 && acc < d1) out.push(pts[k]); }
+        out.push(at(d1)); return out;
+      }
+      runs.slice(0, 6).forEach(function(r, k){ mk('Tanjakan ' + (k + 1) + ' (naik ' + fm(r.rise, 1) + ' m)', cut(P.d[r.i0], P.d[r.i1]), '#dc2626', 6, 'solid', true); });
+      steep.slice(0, 6).forEach(function(r, k){ mk('Terjun ' + (k + 1) + ' (turun ' + fm(r.drop, 1) + ' m)', cut(P.d[r.i0], P.d[r.i1]), '#7c3aed', 6, 'solid', true); });
+      done();
+      var lines = [];
+      lines.push('Panjang ' + fm(L1, 0) + ' m · ' + bends + ' belokan · A ' + fm(zA, 1) + ' m → B ' + fm(zB, 1) + ' m');
+      var kind, head;
+      if (zB > zA + 0.05){
+        kind = 'warn'; head = 'B lebih tinggi ' + fm(zB - zA, 1) + ' m dari A. Air tidak bisa mengalir gravitasi dari A ke B; perlu pompa dengan tinggi angkat minimal ' + fm(zB - zA, 1) + ' m (belum termasuk kehilangan gesekan). Jika arah boleh dibalik, coba "Tukar A dan B".';
+      } else if (rise >= 0.3){
+        kind = 'warn'; head = 'Ada ' + runs.length + ' tanjakan, total naik ' + fm(rise, 1) + ' m (terbesar ' + fm(maxRun, 1) + ' m), ditandai merah. Aliran bebas tidak bisa melewatinya. Pipa bertekanan penuh masih mungkin karena B lebih rendah ' + fm(drop, 1) + ' m dari A, tetapi udara bisa terjebak di puncak.';
+      } else {
+        kind = 'ok'; head = 'Bisa gravitasi penuh: menurun dari A ke B, turun ' + fm(drop, 1) + ' m (rata-rata ' + fm(L1 ? drop / L1 * 100 : 0, 1) + '%).';
+      }
+      lines.unshift(head);
+      if (dnLen > 0 && flatLen / L1 > 0.1) lines.push(fm(flatLen / L1 * 100, 0) + '% jalur lebih landai dari ' + fm(smin * 100, 1) + '%: aliran lambat, risiko endapan.');
+      if (direct) lines.push('Garis lurus A ke B menurun terus tanpa tanjakan, jadi dipakai langsung.');
+      if (steep.length) lines.push(steep.length + ' bagian lebih curam dari ' + fm(smax * 100, 0) + '% (turun total ' + fm(steepDrop, 1) + ' m), ditandai ungu. ' + (allowDrop ? 'Perlu sumur terjun atau pipa curam dengan peredam energi.' : 'Aktifkan "Izinkan terjun lurus" jika bagian curam boleh dilalui, atau naikkan kemiringan maks.'));
+      lines.push('Garis lurus A-B: ' + fm(dist, 0) + ' m, ' + (srise >= 0.3 ? 'naik total ' + fm(srise, 1) + ' m' : 'tanpa tanjakan') + '.');
+      if (P.miss > 0) lines.push('Data elevasi tidak ada di ' + P.miss + ' titik cek sepanjang rute; hasil di sana kurang pasti.');
+      ppRes(lines.join('\n'), kind);
+      try{ var bb = L.latLngBounds(pts.map(function(p){ return toLL(p[0], p[1]); })); if (!_map.getBounds().contains(bb)) _map.fitBounds(bb, { padding: [60, 60], maxZoom: Math.max(_map.getZoom(), 18) }); }catch(e){}
+    }catch(e){ console.error('[RutePipa]', e); ppRes(e && e.message || String(e), 'err'); }
+    PP.busy = false; ids.forEach(function(i){ var el = $(i); if (el) el.disabled = false; });
+  }
+  /* ── 5. drainase perimeter ── */
+  function dinfo(t, err){ var e = $('dr-info'); if (e){ e.textContent = t; e.className = 'fl-info' + (err ? ' err' : ''); } }
+  function restyleDrain(){
+    var arr = (_lines || []).filter(function(l){ return l.drainGen; }); if (!arr.length) return;
+    var c = $('dr-color').value, w = parseFloat($('dr-w').value) || 3, ag = Math.max(0, parseFloat($('dr-ag').value) || 0);
+    arr.forEach(function(l){ l.color = c; l.weight = w; l.arrowGapM = ag; if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l); });
+    done();
+  }
+  function setOutlet(ll){
+    F.outlet = ll;
+    if (F.outMk){ try{ _map.removeLayer(F.outMk); }catch(e){} F.outMk = null; }
+    if (ll){ F.outMk = L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: '#0ea5e9', fillOpacity: 1, interactive: false }).addTo(_map); }
+    var h = $('dr-ohint'); if (h) h.textContent = ll ? 'Titik keluar: dipilih manual (' + ll[0].toFixed(5) + ', ' + ll[1].toFixed(5) + ').' : 'Titik keluar: terendah otomatis. Klik "Pilih di peta" lalu klik dekat batas DXF untuk memindahkannya.';
+  }
+  function pickOutlet(){
+    if (!_map) return;
+    dinfo('Klik titik keluar di peta (dekat batas DXF). Esc untuk batal.');
+    var el = _map.getContainer(); el.style.cursor = 'crosshair';
+    function off(){ el.style.cursor = ''; _map.off('click', onClick); document.removeEventListener('keydown', onKey, true); }
+    function onClick(e){ off(); setOutlet([e.latlng.lat, e.latlng.lng]); if ((_lines || []).some(function(l){ return l.drainGen; })) drain(); else dinfo('Titik keluar diatur. Klik "Buat drainase".'); }
+    function onKey(e){ if (e.key === 'Escape'){ off(); dinfo('Pemilihan dibatalkan.'); } }
+    _map.on('click', onClick); document.addEventListener('keydown', onKey, true);
+  }
+  async function drain(){
+    if (F.busy) return;
+    if (typeof _map === 'undefined' || !_map) return;
+    setBusy(true); ['dr-go', 'dr-del', 'dr-rev'].forEach(function(i){ $(i).disabled = true; });
+    try{
+      if (!dxfLayers().length) throw new Error('Tidak ada layer DXF yang tampil.');
+      var resKey = $('fl-res') ? $('fl-res').value : 'mid', sg = surfSig();
+      if (!F.dem || F.sig !== sg || F.res !== resKey){ dinfo('Membaca permukaan DXF…'); F.dem = null; F.dem = await buildDem(resKey, dinfo); F.sig = sg; F.res = resKey; }
+      var D = F.dem; dinfo('Mencari batas objek…'); await tick();
+      var loops = maskLoops(D).map(function(L){ return { L: L, len: loopLen(L) }; });
+      var maxLen = loops.reduce(function(m, x){ return Math.max(m, x.len); }, 0), all = loops;
+      loops = loops.filter(function(x){ return x.len >= Math.max(30, maxLen * 0.08); });
+      loops = loops.filter(function(x){ var p = x.L[0]; return !loops.some(function(y){ return y !== x && y.len > x.len && inPoly(p[0], p[1], y.L); }); });   /* buang lubang di dalam objek lain */
+      if (!loops.length) throw new Error('Batas objek tidak ditemukan (permukaan tidak membentuk area tertutup).');
+      var mode = $('dr-mode').value, off = parseFloat($('dr-off').value) || 0, tol = Math.max(0, parseFloat($('dr-simp').value) || 0);
+      var oXY = null, oLoop = -1;
+      if (F.outlet){
+        oXY = [(F.outlet[1] - D.minLng) * D.kx, (F.outlet[0] - D.minLat) * D.ky];
+        var bd = Infinity; loops.forEach(function(x, i){ x.L.forEach(function(p){ var d = Math.hypot(p[0] - oXY[0], p[1] - oXY[1]); if (d < bd){ bd = d; oLoop = i; } }); });
+      }
+      var st = { color: $('dr-color').value, weight: parseFloat($('dr-w').value) || 3, ag: Math.max(0, parseFloat($('dr-ag').value) || 0) };
+      var replaced = removeFlow('drainGen'), made = 0, zoom = _map.getZoom(), flat = 0, no = 1;
+      loops.forEach(function(x, i){
+        var L = simplifyLoop(x.L, Math.max(tol, D.cell * 0.9)), zmn = Infinity, zmx = -Infinity;
+        L.forEach(function(p){ if (p[2] < zmn) zmn = p[2]; if (p[2] > zmx) zmx = p[2]; });
+        var md = mode; if (md === 'auto' && zmx - zmn < 0.3){ md = 'cw'; flat++; }
+        var Lo = offsetLoop(L, off), parts = arcs(L, md, i === oLoop ? oXY : null);
+        parts.forEach(function(A){
+          var closed = A.length > 2 && A[0] === A[A.length - 1], core = closed ? A.slice(0, -1) : A;
+          var arc = core.map(function(p){ return Lo[L.indexOf(p)]; });
+          if (closed) arc.push(arc[0]);
+          var ll = arc.map(function(p){ return [Math.round((D.minLat + p[1] / D.ky) * 1e7) / 1e7, Math.round((D.minLng + p[0] / D.kx) * 1e7) / 1e7]; });
+          if (ll.length < 2) return;
+          var item = { id: 'line_' + (_uid++), name: 'Drainase perimeter ' + (no++), color: st.color, points: ll, lineStyle: 'arrow-repeat', weight: st.weight, opacity: 95,
+            arrowSize: 1, arrowGapM: st.ag, zoomRef: zoom, drainGen: true, layer: null };
+          item.layer = _buildLineLayer(ll, item); item.layer.addTo(_map);
+          if (item.layer._mainPolyline) item.layer._mainPolyline.bindPopup(_lineBuildPopupHtml(item));
+          _lines.push(item); made++;
+        });
+      });
+      done();
+      dinfo('✓ ' + made + ' garis drainase dari ' + loops.length + ' objek' + (replaced ? ' (menggantikan ' + replaced + ')' : '') + (flat ? ' · ' + flat + ' objek datar, arah searah jarum jam' : '') + '. Arah bisa dibalik per garis lewat popup, atau ubah mode/titik keluar di sini.');
+      if (typeof toast === 'function') toast('💧 ' + made + ' garis drainase perimeter dibuat', 'ok');
+    }catch(e){ console.error('[Drainase]', e); dinfo('⚠ ' + (e && e.message || e), true); }
+    setBusy(false); ['dr-go', 'dr-del', 'dr-rev'].forEach(function(i){ $(i).disabled = false; });
+  }
+  function open(){
+    build(); $('flow-panel').classList.add('on');
+    if (!flowItems().length){
+      var lays = dxfLayers();
+      info(lays.length ? 'Layer DXF tampil: ' + lays.length + '. Atur kerapatan lalu klik "Generate aliran".' : 'Belum ada layer DXF yang tampil. Upload/tampilkan DXF dulu.', !lays.length);
+    } else info(flowItems().length + ' garis aliran ada. Ubah kerapatan/gaya di sini, atau edit tiap garis seperti biasa.');
+  }
+  function close(){ var p = $('flow-panel'); if (p) p.classList.remove('on'); }
+  window.flowOpen = open; window.flowClose = close;
 })();
 </script>
 </body>

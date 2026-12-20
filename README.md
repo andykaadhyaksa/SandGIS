@@ -412,3 +412,74 @@ Layer SHP/DXF berat (>1.500 fitur atau >25.000 vertex) di peta Layout kini digam
 
 ## v6.8z42 — Warna dasar/lantai solid per layer
 - Lantai (dasar datar) dan penutup solid dari garis kini memakai warna solid layernya sendiri; sebelumnya memakai warna layer pertama sehingga dasar Candrian pond ikut warna West Pond.
+
+## v6.8z43 — Penyimpanan project lebih lengkap
+- Pengaturan TIF yang sebelumnya TIDAK tersimpan kini ikut: kontur "di bawah SHP/DXF", sembunyikan label di bawah polygon, label mengikuti arah garis, latar belakang label, detail kontur, geser label.
+- DXF besar (mode tile): gaya isi/garis per atribut, label multi-kolom, fitur tersembunyi kini ikut dipulihkan.
+- Simbol legenda Layout milik layer berat (DXF besar/TIF) tidak lagi hilang setelah project dibuka (id layer baru dipetakan ulang).
+
+## v6.8z44 — Urutan layer vs solid DXF 2D
+- Solid DXF 2D tidak lagi menutupi semua layer: solid kini duduk tepat di atas layer DXF teratas. Garis gambar, SHP, dsb. yang urutannya di atas DXF tampil di atas solid.
+- z-index pane layer kini berselang 2 (220 + 2·n) agar solid bisa disisipkan.
+
+## v6.8z45 — Jarak panah (garis panah berulang)
+- Garis tipe "Panah Berulang" / "Panah Berulang Rapat" punya slider baru **Jarak panah** (0–2000 m). 0 = Auto (jumlah panah tetap seperti sebelumnya); >0 = jarak antar panah tetap dalam meter, jadi garis panjang & pendek sama rapatnya.
+- Berlaku di Peta 1 dan di Layout (PNG/PDF), tersimpan di proyek.
+
+## v6.8z46 — Skala garis & panah ikut zoom
+- Garis gambar punya opsi **Skala ikut zoom**: ketebalan dan ukuran panah mengecil saat zoom-out dan membesar saat zoom-in, relatif terhadap zoom saat ukuran diatur (batas 0.2×–3×). Garis baru otomatis aktif; garis lama dicentang manual. Tersimpan di proyek.
+
+## v6.8z47 — Nama/teks DXF tampil di PNG/PDF Layout
+- Teks DXF sebelumnya digambar sebelum solid DXF lalu tertutup solid saat ekspor. Kini teks digambar setelah solid (dan layer lain), jadi muncul di PNG/PDF.
+
+## v6.8z48 — Garis di atas DXF tampil di PNG/PDF Layout
+- Ekspor Layout kini menyisipkan solid DXF tepat di atas layer DXF teratas (sama seperti peta 2D), bukan di atas semua layer. Garis/poligon yang urutannya di atas DXF tidak lagi tertutup.
+
+## v6.8z49 — Penyempurnaan UI/UX (CSS saja)
+- Lapisan CSS akhir `sg-polish-z49`: scrollbar tipis, cincin fokus keyboard konsisten, transisi halus (tanpa animasi layout), tab/ribbon/kartu/input/kontrol peta/popup/toast lebih rapi, status disabled jelas, dan `prefers-reduced-motion` dihormati.
+- Tidak mengubah struktur, ID, ukuran tata letak, atau logika.
+
+## v6.8z50 — Desain ulang visual (CSS saja)
+- Palet baru hasil design-system (Minimalism & Swiss, App Shell): netral slate bersih + satu aksen teal (terang `#0F766E`, gelap `#2DD4BF`), aksen oranye hanya untuk mode alat aktif.
+- Tab ribbon bergaya pill, panel ribbon putih bersih, ikon slate → teal saat disorot, tab dokumen & tab panel kiri dengan penanda aktif jelas, judul grup huruf kapital kecil, angka rata (tabular).
+- Struktur, ID, dan logika tidak diubah.
+
+## v6.8z51 — Finishing antislop-ui (CSS saja)
+- Kontras: teks sekunder tema terang diperkuat (≥4.5:1 di semua latar), placeholder terbaca.
+- Penanda aktif seragam (garis datum teal 2px) di tab ribbon, tab dokumen, tab panel, baris layer; oranye hanya untuk alat gambar aktif.
+- Kursor pointer/not-allowed, status tekan & nonaktif, cincin fokus keyboard di ribbon dan tab; bayangan hanya untuk menu/popup.
+- Layar sempit (≤520px): tombol "Generate Peta" tidak lagi terpotong (ikon saja); nama layer panjang dipotong rapi.
+
+## v6.8z52 — Aliran Air Hujan (Edit → Aliran → "Aliran Air")
+- Dari permukaan layer DXF yang tampil (3DFACE/mesh/TIN garis ber-Z) dibuat model tinggi, lalu garis aliran dilacak ke arah turun lereng.
+- Kerapatan: "Jarak antar garis" (m) — penempatan merata, garis berhenti/menyatu saat mendekati garis lain. Opsi: panjang minimum, kemiringan minimum, lompati bidang datar (berm), detail permukaan, maks. jumlah garis.
+- Hasil = garis biasa (bertanda `flowGen`): edit titik, warna/gaya/panah per garis, hapus, ikut Layout & tersimpan di proyek. Mengubah kerapatan/pengaturan otomatis mengganti hasil sebelumnya (bisa dimatikan); gaya diterapkan ke semua garis aliran secara langsung.
+
+## v6.8z53 — Rapikan panel & daftar Aliran Air
+- Panel Aliran Air Hujan ditata ulang: kotak info tidak lagi menyusut/menimpa judul, bagian bergaris pemisah (Kerapatan · Pelacakan · Gaya), label sejajar, tombol Generate/Hapus menempel di bawah dan selalu terlihat walau jendela pendek.
+- Daftar layer: puluhan garis aliran dikelompokkan jadi satu baris "Aliran air hujan (N)" dengan kotak tampil/sembunyi untuk semuanya; panah ▸ membuka rincian per garis.
+
+## v6.8z54 - Drainase perimeter
+- Panel Edit > Aliran > Aliran Air punya tab baru "Drainase perimeter".
+- Membuat garis saluran menyusuri batas luar tiap objek DXF (batas dihitung dari raster permukaan, lubang di dalam objek dilewati).
+- Arah: Otomatis (turun dari titik tertinggi ke titik keluar, dua cabang), searah / berlawanan jarum jam, atau titik keluar dipilih manual di peta.
+- Opsi: geser dari tepi (m), penyederhanaan, warna, ketebalan, jarak panah. "Balik arah" semua, atau per garis lewat popup garis. Hasil berupa garis biasa yang bisa diedit dan ikut tersimpan.
+
+## v6.8z55 - Rute pipa gravitasi A ke B
+- Tab baru "Rute pipa" di panel Aliran Air. Pilih titik A (hulu) dan B (hilir) di peta.
+- Rute dicari di atas data elevasi (TIF/DEM, atau DXF kontur) dengan prioritas: menurun (gravitasi), sedikit belokan, baru terpendek. Bagian menanjak sangat dihindari.
+- Hasil: panjang, jumlah belokan, elevasi A dan B, kemiringan. Jika air harus naik, tanjakan ditandai garis merah dengan tinggi naiknya, dan B yang lebih tinggi dari A dilaporkan sebagai kebutuhan pompa (tinggi angkat minimal).
+- Kriteria: kemiringan minimum (%), tingkat hindari belokan, ketelitian. Tombol Tukar A/B dan Profil (membuka profil elevasi rute).
+- Rute berupa garis biasa (bisa diedit, ikut tersimpan).
+
+## v6.8z56 - Animasi hujan 3D Medan: gaya, atmosfer, kualitas otomatis
+- Lima gaya siap pakai: Gerimis, Alami, Deras, Badai, Analisis (tanpa efek udara, hanya tetes permukaan, alur, genangan). Menggeser slider mana pun menandai gaya sebagai Kustom. Pilihan disimpan per browser.
+- Slider baru: Angin (kemiringan jatuh + hembusan) dan Atmosfer (kabut hujan + peredupan tepi). Saklar "Hujan di udara" (visual saja, tidak memengaruhi hitungan aliran).
+- Garis hujan di depan kamera dengan tiga lapis kedalaman; tetes permukaan ikut miring sesuai angin dan lebih panjang di bagian layar yang dekat; percikan kecil saat tetes mendarat di tanah.
+- Tombol Jeda animasi (membekukan untuk memeriksa atau tangkap layar).
+- Kualitas otomatis: efek disederhanakan bila peta tersendat, naik lagi bila lancar; muncul catatan bila aktif.
+- Panel hujan ditata ulang (gaya, deskripsi, slider, saklar, jeda).
+
+## v6.8z57 - Rute pipa: kemiringan maks dan opsi terjun lurus
+- Rute pipa: input "Kemiringan maks (%)" (bawaan 25). Bagian yang lebih curam dihindari, dan jika tetap dilalui ditandai garis ungu dengan tinggi turunnya.
+- Opsi (default mati) "Izinkan terjun lurus": kemiringan curam tidak lagi dihindari (sumur terjun / pipa curam). Bila garis lurus A ke B menurun terus tanpa tanjakan, garis lurus itu dipakai langsung.
