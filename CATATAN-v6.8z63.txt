@@ -1,0 +1,35 @@
+SandGIS v6.8z63
+
+1. Peta 3D: relief gabungan kontur DXF + DEM (TIF)
+   - Checkbox baru "Ikut kontur DXF + DEM (TIF)" di tab Lapisan > Relief 3D,
+     terpisah dari dua toggle lama ("Ikut kontur DXF" dan "Ikut DEM (TIF)").
+   - Cara kerja: grid relief tetap dibangun dari kontur DXF seperti biasa (termasuk
+     kolam buatan). Sel yang TIDAK tercakup DXF diisi dari DEM (TIF) yang dipilih,
+     bukan langsung jatuh ke DEM global (Terrarium) seperti sebelumnya.
+   - Pilih dulu DEM (TIF)-nya di dropdown yang muncul, lalu pilih prioritas untuk
+     area yang tumpang tindih:
+       • "DXF menang" - nilai kontur DXF dipakai, TIF diabaikan di area itu
+       • "TIF menang" - nilai DEM (TIF) menimpa kontur DXF di area itu
+   - Di luar cakupan DXF maupun TIF: tetap memakai DEM global seperti biasa.
+   - Mengaktifkan salah satu dari dua toggle lama otomatis mematikan mode gabungan
+     ini (dan sebaliknya), supaya hanya satu sumber relief yang aktif.
+   - Fitur yang sudah memakai grid relief yang sedang tampil (animasi hujan, profil
+     elevasi, elevasi Z titik, kolam/galian) otomatis ikut memakai hasil gabungan ini,
+     tanpa perubahan tambahan.
+
+   Perbaikan sambungan DXF <-> TIF (2 revisi setelah rilis awal):
+   - Revisi 1: sambungan "patah" (tebing/retakan tajam persis di garis tepi) karena
+     offset datum vertikal TIDAK diterapkan sama sekali di versi paling awal.
+     Ditambahkan transisi smoothstep sepanjang 60 m dari tepi.
+   - Revisi 2 (PENTING): revisi 1 masih memakai SATU offset rata-rata untuk SELURUH
+     tepi DXF. Ini salah kalau tepi DXF melintasi medan yang elevasinya berbeda jauh
+     di sisi yang berlainan (mis. satu sisi lereng gunung tinggi, sisi lain
+     pantai/lembah rendah) -- menghasilkan area yang tampak "menimbun rata" di satu
+     sisi dan "tebing/menukik tajam" di sisi lain, karena satu angka offset itu benar
+     untuk sebagian tepi tapi sangat salah untuk bagian lain.
+     Diperbaiki dengan OFFSET LOKAL PER-SEL: offset (DXF - TIF) dihitung sendiri-
+     sendiri di tiap sel tepi DXF, lalu disebarkan ke sekitarnya lewat propagasi
+     jarak-terdekat (bukan dirata-ratakan jadi satu angka global). Jadi tiap bagian
+     perimeter DXF mengoreksi TIF di dekatnya sendiri -- hasilnya tetap menerus
+     (tidak patah) tapi tidak lagi memakai angka dari bagian tepi lain yang
+     elevasinya beda jauh. Kontur DXF sendiri tetap tidak pernah ikut diubah.

@@ -4416,6 +4416,16 @@ setTimeout(hide,8000);})();
             <label class="t3d-sw" title="Bentuk relief dari elevasi (Z) kontur DXF; di luar area DXF memakai data ketinggian global"><span>Ikut kontur DXF</span><input type="checkbox" id="t3d-dxfdem" onchange="t3dToggleDxfDem(this.checked)"></label>
             <label class="t3d-sw" title="Bentuk relief dari DEM (TIF) yang sudah diunggah"><span>Ikut DEM (TIF)</span><input type="checkbox" id="t3d-tifdem" onchange="t3dToggleTifDem(this.checked)"></label>
             <select id="t3d-tifsel" onfocus="t3dFillTifSel()" onchange="if(document.getElementById('t3d-tifdem').checked)t3dToggleTifDem(true)"><option value="">Pilih DEM</option></select>
+            <label class="t3d-sw" title="Gabungkan kontur DXF dengan DEM (TIF): area yang tidak tercakup DXF diisi dari TIF (bukan DEM global); di luar keduanya tetap memakai DEM global"><span>Ikut kontur DXF + DEM (TIF)</span><input type="checkbox" id="t3d-combodem" onchange="t3dToggleComboDem(this.checked)"></label>
+            <div class="t3d-f" id="t3d-combo-opts" style="display:none">
+              <select id="t3d-combo-tifsel" onfocus="t3dFillTifSel('t3d-combo-tifsel')" onchange="if(document.getElementById('t3d-combodem').checked)t3dToggleComboDem(true)" style="flex:1;min-width:0"><option value="">Pilih DEM (TIF)</option></select>
+            </div>
+            <div class="t3d-f" id="t3d-combo-prio" style="display:none">
+              <select id="t3d-combo-priority" onchange="if(document.getElementById('t3d-combodem').checked)t3dToggleComboDem(true)">
+                <option value="dxf">Di area tumpang tindih: DXF menang</option>
+                <option value="tif">Di area tumpang tindih: TIF menang</option>
+              </select>
+            </div>
           </div>
           <div class="t3d-grp"><h4>Foto / ortho</h4>
             <label class="t3d-sw" title="Tempelkan foto/ortho (TIF berwarna) ke permukaan relief"><span>Tampilkan foto (TIF)</span><input type="checkbox" id="t3d-photo" onchange="t3dTogglePhoto(this.checked)"></label>
@@ -19347,6 +19357,8 @@ function _elevSourceKey(s) { return s.kind + ':' + s.id; }
 function _elevRenderSourceList() {
   var wrap = document.getElementById('elev-source-list');
   if (!wrap) return;
+  var cur = _lines.find(function(l){ return l.id === _elevCurrentLineId; });
+  if (cur && cur.pipeGen && window._pipeElev) { wrap.innerHTML = '<div style="font-family:var(--ui);font-size:11px;line-height:1.5;padding:6px 2px">Mengikuti <b>Sumber elevasi</b> di tab Rute pipa: ' + window._pipeElev.label + '. Ubah di sana, lalu klik Profil lagi.</div>'; return; }
   var all = _elevAvailableSources();
   if (!all.length) { wrap.innerHTML = '<div style="font-family:var(--ui);font-size:10.5px;color:var(--mute);padding:6px 2px">Belum ada layer TIF/DXF kontur.</div>'; return; }
 
@@ -19549,7 +19561,7 @@ function _elevSampleMosaic(handles, lat, lng) {
     // Sumber DXF dibatasi cakupannya: hanya valid kalau titik data kontur
     // terdekat ≤ 30 m, di luar itu dianggap noData supaya sampling jatuh
     // ke sumber prioritas berikutnya (mis. DEMNAS di antara dua kolam).
-    var v = h.kind === 'dxf'
+    var v = h.kind === 'fn' ? h.fn(lat, lng) : h.kind === 'dxf'
       ? _dxfSampleElevIndex(h.index, lng, lat, 10, 30)
       : _elevSampleGeoraster(h.obj.georaster, lat, lng);
     if (v !== null && v !== undefined && isFinite(v)) return { elev: v, source: h.name, sourceIdx: i };
@@ -19563,7 +19575,7 @@ function elevRecompute() {
   var chartWrap = document.getElementById('elev-chart-wrap');
   var statGrid = document.getElementById('elev-stat-grid');
 
-  var handles = _elevBuildSourceHandles(_elevSelectedSources);
+  var handles = (line && line.pipeGen && window._pipeElev) || _elevBuildSourceHandles(_elevSelectedSources);
 
   if (!line || !handles.length) {
     emptyMsg.style.display = 'block';
@@ -37568,6 +37580,7 @@ function t3dRegisterDemProtocol() {
             var gx2=gx+si*ss, gy2=gy+sj*ss; if (!_t3dPondTouch(g,gx2,gy2)) continue;   /* v6.8z16: hanya sampel yang kena pengaruh kolam, jika tidak, filter-minimum mengikis seluruh relief DXF lain (bergerigi) */
             var vs2=_t3dSampleGrid(g,gx2,gy2), vb=_t3dPondBlend(g,gx2,gy2,(vs2===vs2)?vs2:nat0); if (vb<v) v=vb; } }
         if (v!==v) continue;
+        if (g._comboTif) { var eg=Math.max(0,Math.min(1,Math.min(gx,gy,g.w-gx,g.h-gy)*g.cs/100)), nt=d[o0]*256+d[o0+1]+d[o0+2]/256-32768; v=nt+(v-nt)*eg*eg*(3-2*eg); }
         var q=v+32768, R=Math.floor(q/256), G=Math.floor(q)-R*256, B=Math.floor((q-Math.floor(q))*256), o=(j*256+i)*4;
         d[o]=R; d[o+1]=G; d[o+2]=B; d[o+3]=255; } }
     ctx.putImageData(im,0,0);
@@ -37598,6 +37611,206 @@ async function t3dToggleDxfDem(on) {
     _t3dRebuildPondSolid();
   } catch(e) { console.error(e); _t3dStatus('⚠ Gagal menerapkan relief DXF'); if (cb) cb.checked=false; }
 }
+/* ═══ MODE GABUNGAN, kontur DXF + DEM (TIF) ═══
+   Dipakai saat "Ikut kontur DXF + DEM (TIF)" aktif. Grid relief utama tetap grid DXF
+   (_t3dNewGrid + t3dBuildDxfDem, termasuk kolam), tapi sel yang TIDAK tercakup DXF
+   (Z masih NaN setelah t3dBuildDxfDem, lih. v6.8z16 di atas) diisi dari DEM (TIF) yang
+   dipilih, bukan langsung jatuh ke DEM global. Prioritas di area tumpang-tindih (DXF
+   menang / TIF menang) dipilih manual per sesi lewat <select id="t3d-combo-priority">,
+   karena datum/akurasi relatif keduanya bisa beda-beda tiap proyek.
+   Di luar cakupan DXF maupun TIF: tetap fallback ke DEM global (Terrarium), seperti biasa
+   (lih. demDirect()/buildGrid() di sg-v68z24-rain yang memakai sampleQ() untuk sel NaN). */
+function _t3dNearestFill(src, ok, w, h, iters) {   /* isi sel !ok dengan nilai sel ok terdekat (propagasi jarak, bukan rata-rata global);
+                                                        dipakai utk menyebarkan offset datum LOKAL per-sel sepanjang tepi DXF, karena
+                                                        satu angka rata-rata utk seluruh tepi salah kalau tepi DXF melintasi medan yg
+                                                        elevasinya sangat berbeda (mis. satu sisi lereng gunung, sisi lain pantai) */
+  var cur = new Float32Array(w*h), have = ok.slice();
+  for (var i=0;i<w*h;i++) cur[i] = have[i] ? src[i] : NaN;
+  for (var it=0; it<iters; it++) {
+    var any=false, nxt=cur.slice(), nhave=have.slice();
+    for (var y=0;y<h;y++) for (var x=0;x<w;x++) {
+      var k=y*w+x; if (have[k]) continue;
+      var s=0, n=0;
+      if (x>0 && have[k-1]) { s+=cur[k-1]; n++; }
+      if (x<w-1 && have[k+1]) { s+=cur[k+1]; n++; }
+      if (y>0 && have[k-w]) { s+=cur[k-w]; n++; }
+      if (y<h-1 && have[k+w]) { s+=cur[k+w]; n++; }
+      if (n>0) { nxt[k]=s/n; nhave[k]=1; any=true; }
+    }
+    cur=nxt; have=nhave; if (!any) break;
+  }
+  return cur;   /* sel yang tak terjangkau sama sekali tetap NaN (tak ada sel ok di grid) */
+}
+function smoothMasked(Z, w, h, mask, passes) {   /* ratakan hanya sel bermask==1; sel lain dipakai sbg input tapi tak diubah */
+  var cur = Z.slice();
+  for (var p=0; p<passes; p++) {
+    var nxt = cur.slice();
+    for (var j=0; j<h; j++) for (var i=0; i<w; i++) {
+      var k=j*w+i; if (!mask[k]) continue;
+      var s=0, n=0;
+      var im=Math.max(0,i-1), ip=Math.min(w-1,i+1), jm=Math.max(0,j-1), jp=Math.min(h-1,j+1);
+      var nb=[jm*w+im,jm*w+i,jm*w+ip, j*w+im,j*w+ip, jp*w+im,jp*w+i,jp*w+ip];
+      for (var q=0;q<nb.length;q++){ var v=cur[nb[q]]; if (v===v) { s+=v; n++; } }
+      if (n>0) nxt[k] = (s/n*0.6) + (cur[k]===cur[k]?cur[k]:s/n)*0.4;
+    }
+    cur = nxt;
+  }
+  return cur;
+}
+/* ═══ Gabung mulus DXF + DEM (v6.8z64) ═══ */
+var _T3D_GAP=30;      /* m: celah antar-kontur DXF s.d. 2×GAP dianggap masih wilayah DXF */
+var _T3D_BLEND=[80,220], _T3D_SLOPE=6;   /* lebar transisi (m) = SLOPE × beda tinggi, dibatasi min..maks */
+function _t3dPushPull(v, ok, w, h) {   /* sebarkan nilai secara halus ke sel kosong (piramida multiskala) */
+  var out=new Float32Array(v), k, x, y, any=false, full=true;
+  for (k=0;k<w*h;k++) { if (ok[k]) any=true; else { full=false; out[k]=0; } }
+  if (!any || full) return out;
+  var W=Math.ceil(w/2), H=Math.ceil(h/2), s=new Float32Array(W*H), c=new Uint8Array(W*H);
+  for (y=0;y<h;y++) for (x=0;x<w;x++) { k=y*w+x; if (ok[k]) { var q=(y>>1)*W+(x>>1); s[q]+=v[k]; c[q]++; } }
+  for (k=0;k<W*H;k++) if (c[k]) s[k]/=c[k];
+  var up=_t3dPushPull(s,c,W,H);
+  for (y=0;y<h;y++) for (x=0;x<w;x++) { k=y*w+x; if (ok[k]) continue;
+    var fx=Math.max(0,Math.min(W-1,x/2-0.25)), fy=Math.max(0,Math.min(H-1,y/2-0.25)), ix=fx|0, iy=fy|0, jx=Math.min(W-1,ix+1), jy=Math.min(H-1,iy+1); fx-=ix; fy-=iy;
+    out[k]=(up[iy*W+ix]*(1-fx)+up[iy*W+jx]*fx)*(1-fy)+(up[jy*W+ix]*(1-fx)+up[jy*W+jx]*fx)*fy; }
+  for (var it=0;it<4;it++) for (y=0;y<h;y++) for (x=0;x<w;x++) { k=y*w+x; if (ok[k]) continue;
+    out[k]=(out[x>0?k-1:k]+out[x<w-1?k+1:k]+out[y>0?k-w:k]+out[y<h-1?k+w:k])/4; }
+  return out;
+}
+function _t3dSeamlessMerge(g, raw, hasDxf, priority, sampleTif) {
+  var w=g.w, h=g.h, n=w*h, k, x, y, R=_T3D_GAP/g.cs;
+  var T=new Float32Array(n), dxf=new Float32Array(g.Z), mask=new Uint8Array(n), data=new Uint8Array(n), dil=new Uint8Array(n);
+  for (y=0;y<h;y++) for (x=0;x<w;x++) T[y*w+x]=sampleTif(g.minX+(x+0.5)*g.cs, g.maxY-(y+0.5)*g.cs);
+  if (hasDxf) {   /* wilayah DXF = hanya sekitar data asli (dilasi lalu erosi), bukan hasil ekstrapolasi */
+    for (k=0;k<n;k++) data[k]=raw[k]===raw[k]?1:0;
+    var d1=_t3dChamfer(data,w,h,1); for (k=0;k<n;k++) dil[k]=d1[k]<=R?1:0;
+    var d2=_t3dChamfer(dil,w,h,0); for (k=0;k<n;k++) mask[k]=(dxf[k]===dxf[k] && (data[k] || d2[k]>R))?1:0;
+  }
+  var diff=new Float32Array(n), edge=new Uint8Array(n);
+  for (y=0;y<h;y++) for (x=0;x<w;x++) { k=y*w+x; if (!mask[k] || T[k]!==T[k]) continue;
+    if ((x>0&&!mask[k-1])||(x<w-1&&!mask[k+1])||(y>0&&!mask[k-w])||(y<h-1&&!mask[k+w])) { diff[k]=dxf[k]-T[k]; edge[k]=1; } }
+  var D=_t3dPushPull(diff,edge,w,h), dist=hasDxf?_t3dChamfer(mask,w,h,1):null, used=0;
+  for (k=0;k<n;k++) {
+    var t=T[k], has=t===t && isFinite(t);
+    if (mask[k]) { if (priority!=='dxf' && has) { g.Z[k]=t; used++; } else g.Z[k]=(priority==='dxf')?dxf[k]:dxf[k]-D[k]; continue; }
+    if (!has) { g.Z[k]=NaN; continue; }
+    used++;
+    if (priority!=='dxf' || !dist) { g.Z[k]=t; continue; }
+    var L=Math.max(_T3D_BLEND[0],Math.min(_T3D_BLEND[1],Math.abs(D[k])*_T3D_SLOPE)), u=Math.min(1,dist[k]*g.cs/L);
+    g.Z[k]=t+D[k]*(1-u*u*u*(u*(u*6-15)+10));
+  }
+  return used;
+}
+async function t3dBuildComboDem(tifId, priority) {
+  if (_t3dDemBusy) return false; _t3dDemBusy = true;
+  try {
+    var tifs = (typeof window._t3dTifList === 'function') ? window._t3dTifList() : [];
+    var tl = tifs.find(function(x){ return x.id === tifId; });
+    if (!tl) { _t3dStatus('⚠ Pilih DEM (TIF) dulu untuk mode gabungan'); return false; }
+    var buildTifGrid = window._t3dTifBuildGrid;
+    if (typeof buildTifGrid !== 'function') { _t3dStatus('⚠ Modul DEM (TIF) belum siap'); return false; }
+
+    var ls = (typeof _shpLayers!=='undefined'?_shpLayers:[]).filter(function(l){ return (l.sourceType==='dxf'||_isPondLayer(l)) && _t3dLayerVisible(l); });
+    if (!ls.length) { _t3dStatus('⚠ Tidak ada layer DXF/kolam aktif untuk digabung dengan TIF'); return false; }
+    var sig = 'combo:' + priority + ':' + tifId + ':' + _t3dDemSignature(ls);
+    if (_t3dDem && sig === _t3dDemSig) return true;
+
+    var g = _t3dNewGrid(ls);
+    if (!g) { _t3dStatus('⚠ Batas DXF tidak diketahui, periksa sistem koordinat DXF'); return false; }
+    var segs=0, missing=0, pondCells=0;
+    for (var i=0;i<ls.length;i++) {
+      var l=ls[i];
+      if (l.isBig) {
+        if (!l._srcFile) { missing++; continue; }
+        var crs=l._crs||{mode:'utm',zone:49,south:true};
+        var conv=function(x,y){ var ll=crs.mode==='wgs84'?[x,y]:_utmToLonLat(x,y,crs.zone,crs.south); return _t3dMerc(ll[0],ll[1]); };
+        segs+=await _t3dScanBig(l,g,conv,function(pr){ _t3dStatus('Membaca elevasi kontur DXF… '+Math.round(pr*100)+'%'); });
+        try {
+          var _mi=[]; await _t3dScanMeshBig(l,_mi,[0,0,0],null);
+          _mi.forEach(function(it){ var r=it.r; for (var k=0;k<r.length-1;k++) { var za=r[k][2], zb=r[k+1][2]; if (!za||!zb) continue; var a=_t3dMerc(r[k][0],r[k][1]), b=_t3dMerc(r[k+1][0],r[k+1][1]); _t3dSeg(g,a[0],a[1],za,b[0],b[1],zb); segs++; } });
+        } catch(em) { console.warn('[3D] mesh→relief', em); }
+      } else if (_isPondLayer(l)) { pondCells+=_t3dPondRaster(l,g); }
+      else { segs+=_t3dScanSmall(l,g); }
+      if (!_t3d.map) return false;
+    }
+    if (segs<20 && !pondCells) { _t3dStatus(missing?'⚠ Muat ulang file DXF (berkas asli tidak tersimpan) lalu coba lagi':'⚠ Elevasi (Z) kontur tidak ditemukan di DXF'); return false; }
+
+    /* grid TIF, dibangun terpisah lalu disampel ke resolusi grid DXF (g) */
+    var tg = null; try { tg = buildTifGrid(tl); } catch(e) { console.error(e); }
+    if (!tg) { _t3dStatus('⚠ DEM (TIF) tidak bisa dipakai (koordinat bukan Lon/Lat atau data kosong)'); return false; }
+    function sampleTif(mx, my) {   /* mx,my = koordinat mercator; kembalikan elevasi TIF di titik itu, atau NaN */
+      var gx=(mx-tg.minX)/tg.cs, gy=(tg.maxY-my)/tg.cs;
+      return _t3dSampleGrid(tg, gx, gy);
+    }
+
+    _t3dStatus('Menginterpolasi relief DXF…'); await new Promise(function(r){ setTimeout(r,30); });
+    var hasDxfRelief = segs>=20;
+    var raw=new Float32Array(g.Z);
+    var _z0=pondCells?raw:null;
+    if (hasDxfRelief) { await _t3dInterpAsync(g); await _t3dSmoothAsync(g,2);
+      if (_z0) { var _mk=new Uint8Array(g.w*g.h); for (var _i=0;_i<_mk.length;_i++) _mk[_i]=(_z0[_i]===_z0[_i])?1:0;
+        var _dd=_t3dChamfer(_mk,g.w,g.h,1), _gm=g.cs*0.99, _far=40/_gm;
+        ls.forEach(function(pl){ if (!_isPondLayer(pl)) return; var x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;
+          (pl.features||[]).forEach(function(f){ if (!f||!f.geometry||f.geometry.type!=='LineString') return; f.geometry.coordinates.forEach(function(c){ var m=_t3dMerc(c[0],c[1]); if(m[0]<x0)x0=m[0]; if(m[0]>x1)x1=m[0]; if(m[1]<y0)y0=m[1]; if(m[1]>y1)y1=m[1]; }); });
+          if (x0>x1) return; var R=(Math.max(_T3D_POND_REACH,_T3D_POND_FILLREACH)+40)/g.cs;
+          var gx0=Math.max(0,Math.floor((x0-g.minX)/g.cs-R)), gx1=Math.min(g.w-1,Math.ceil((x1-g.minX)/g.cs+R)), gy0=Math.max(0,Math.floor((g.maxY-y1)/g.cs-R)), gy1=Math.min(g.h-1,Math.ceil((g.maxY-y0)/g.cs+R));
+          for (var yy=gy0;yy<=gy1;yy++) for (var xx=gx0;xx<=gx1;xx++){ var kk=yy*g.w+xx; if (!_mk[kk] && _dd[kk]>_far) g.Z[kk]=NaN; } }); }
+    }
+
+    /* v6.8z63b: tulis TIF ke sel kosong DXF (prioritas tif), atau timpa DXF dengan TIF di seluruh cakupan TIF (prioritas dxf
+       hanya menimpa balik dari nilai DXF asli yang sudah ada sebelum TIF ditulis, jadi overlap-nya selalu benar walau urutan loop apa pun).
+       v6.8z63c: datum DXF & TIF hampir pasti berbeda (beberapa meter), jadi sambungan mentah antar grid menghasilkan
+       "tebing"/retakan persis di tepi cakupan DXF.
+       v6.8z63e: v6.8z63c/d memakai SATU offset rata-rata utk SELURUH tepi DXF — salah kalau tepi DXF melintasi medan
+       yang elevasinya sangat berbeda di sisi yang berlainan (mis. satu sisi lereng gunung, sisi lain pantai/lembah):
+       satu angka global itu jadi benar hanya di sebagian tepi, dan di bagian tepi lain menimbun/menebas medan TIF
+       beberapa meter secara tidak wajar (area "menimbun rata" & tebing tajam yang dilaporkan). Diperbaiki dengan
+       OFFSET LOKAL PER-SEL: offset (DXF − TIF) dihitung di tiap sel tepi DXF sendiri² (bukan dirata-ratakan jadi
+       satu angka), lalu disebarkan ke sel-sel TIF di sekitarnya via propagasi jarak terdekat (_t3dNearestFill),
+       sehingga tiap bagian perimeter DXF mengoreksi TIF di dekatnya sendiri, bukan dengan angka dari bagian lain
+       yang elevasinya beda jauh. Feather tetap dipakai agar transisi menerus (bukan patahan), lih. di bawah. */
+    var n2=_t3dSeamlessMerge(g, raw, hasDxfRelief, priority, sampleTif), _comboOff=0;
+    g.hasRelief = hasDxfRelief || n2>0;
+    g._comboTif = true;
+    g._comboOff = _comboOff;
+
+    g._datum=0;
+    if (g.hasRelief && _t3d.datumOn!==false) { try { _t3dStatus('Mencocokkan bibir ke medan…'); var _it=await _t3dCollectMeshItems(), _rim=_t3dRimFromItems(_it,200);
+        var _cs=ls.filter(function(l){ return l.sourceType==='dxf'; }).map(function(l){ return l.id+':'+(l.features?l.features.length:0); }).join('|');
+        var _c=await _t3dCorrGet(_rim,_cs);
+        if (_c) { for (var gy3=0;gy3<g.h;gy3++) { var my3=g.maxY-(gy3+0.5)*g.cs; for (var gx3=0;gx3<g.w;gx3++) { var k3=gy3*g.w+gx3; if (g.Z[k3]===g.Z[k3]) g.Z[k3]+=_t3dCorrAt(_c,g.minX+(gx3+0.5)*g.cs,my3); } } g._corr=true; } } catch(ed){ console.warn('[3D] koreksi', ed); } }
+    _t3dDem=g; _t3dDemSig=sig; return true;
+  } catch(e) { console.error('[3D] relief gabungan gagal', e); _t3dStatus('⚠ Gagal menggabungkan DXF + TIF: '+(e&&e.message||e)); return false; }
+  finally { _t3dDemBusy=false; }
+}
+async function t3dToggleComboDem(on) {
+  var m=_t3d.map, cb=document.getElementById('t3d-combodem'); if (!m) return;
+  var optsBox=document.getElementById('t3d-combo-opts'), prioBox=document.getElementById('t3d-combo-prio');
+  if (optsBox) optsBox.style.display = on?'':'none';
+  if (prioBox) prioBox.style.display = on?'':'none';
+  if (!on) { if (_t3d.demSrc==='dem-dxf' && _t3dDem && _t3dDem._comboTif) { _t3d.demSrc='dem'; try { m.setTerrain({source:'dem',exaggeration:_t3d.ex}); } catch(e) {} } _t3dStatus(''); _t3dRebuildPondSolid(); return; }
+  var dxfCb=document.getElementById('t3d-dxfdem'), tifCb=document.getElementById('t3d-tifdem');
+  if (dxfCb) dxfCb.checked=false; if (tifCb) tifCb.checked=false;
+  if (typeof window.t3dFillTifSel==='function') window.t3dFillTifSel('t3d-combo-tifsel');
+  var tifId=(document.getElementById('t3d-combo-tifsel')||{}).value;
+  var priority=(document.getElementById('t3d-combo-priority')||{}).value||'dxf';
+  if (!tifId) { _t3dStatus('⚠ Pilih DEM (TIF) dulu untuk mode gabungan'); if (cb) cb.checked=false; if (optsBox) optsBox.style.display=''; if (prioBox) prioBox.style.display='none'; return; }
+  _t3dStatus('Menggabungkan kontur DXF + DEM (TIF)… 0%');
+  var ok=await t3dBuildComboDem(tifId, priority);
+  if (!_t3d.map || _t3d.map!==m) return;
+  if (!ok) { if (cb) cb.checked=false; return; }
+  t3dRegisterDemProtocol();
+  try {
+    if (m.getSource('dem-dxf')) { m.setTerrain({source:'dem',exaggeration:_t3d.ex}); m.removeSource('dem-dxf'); }
+    m.addSource('dem-dxf',{type:'raster-dem',tiles:['sgdem://{z}/{x}/{y}'],encoding:'terrarium',tileSize:256,maxzoom:15});
+    _t3d.demSrc='dem-dxf'; m.setTerrain({source:'dem-dxf',exaggeration:_t3d.ex});
+    _t3dStatus('✓ Relief gabungan: DXF + DEM TIF ('+(priority==='dxf'?'DXF menang di overlap':'TIF menang di overlap')+')'); setTimeout(function(){ _t3dStatus(''); },4500);
+    _t3dRebuildPondSolid();
+  } catch(e) { console.error(e); _t3dStatus('⚠ Gagal menerapkan relief gabungan'); if (cb) cb.checked=false; }
+}
+/* kalau mode gabungan dipilih, matikan 2 toggle lama (dan sebaliknya) supaya tidak tumpang tindih */
+(function(){
+  var _odx=window.t3dToggleDxfDem;
+  if (typeof _odx==='function') window.t3dToggleDxfDem=function(on){ if(on){ var c=document.getElementById('t3d-combodem'); if(c&&c.checked){ c.checked=false; var ob=document.getElementById('t3d-combo-opts'), pb=document.getElementById('t3d-combo-prio'); if(ob)ob.style.display='none'; if(pb)pb.style.display='none'; } } return _odx.apply(this,arguments); };
+})();
 function t3dToggleDxf(on) {
   _t3d.solidHidden=!on; _t3dDrapeFill(); if (_t3d.map) _t3d.map.triggerRepaint();
   (_t3d.dxfIds||[]).forEach(function(id){ t3dToggleLayer(id,on); });
@@ -38099,7 +38312,7 @@ function _t3dTinItems(items, extraLines, extraRgb, opt) {
 }
 async function _t3dBuildSolid(progress, opts) {
   var items=[], LIM=_T3D_SOLID_LIM, typeInfo={}, _noFaceBig=[], _noFaceSmall=[];
-  var _ls=(typeof _shpLayers!=='undefined'?_shpLayers:[]);
+  var _ls=(opts&&opts.only)||(typeof _shpLayers!=='undefined'?_shpLayers:[]);
   for (var bi=0; bi<_ls.length; bi++) {
     var bl=_ls[bi]; if (!_t3dLayerVisible(bl) || !bl.isBig || !bl._srcFile) continue;
     var _n0=items.length;
@@ -40536,11 +40749,13 @@ window.addEventListener('load',function(){ installRibbon(); });
 /* 3D Medan: relief mengikuti DEM (TIF) unggahan, memakai mekanisme tile "sgdem" yang sama dengan relief kontur DXF */
 (function(){
   function tifs(){ return (typeof _tifLayers!=='undefined'&&_tifLayers||[]).filter(function(l){ return l&&l.georaster&&!l.isRGB&&l.georaster.values&&l.georaster.values[0]; }); }
-  window.t3dFillTifSel=function(){
-    var s=document.getElementById('t3d-tifsel'); if(!s) return; var keep=s.value, d=tifs();
+  window.t3dFillTifSel=function(targetId){
+    var s=document.getElementById(targetId||'t3d-tifsel'); if(!s) return; var keep=s.value, d=tifs();
     s.innerHTML=d.length?d.map(function(l){ return '<option value="'+String(l.id).replace(/"/g,'&quot;')+'">'+String(l.name).replace(/</g,'&lt;')+'</option>'; }).join(''):'<option value="">(belum ada DEM)</option>';
     if(keep&&d.some(function(l){return l.id===keep;})) s.value=keep;
   };
+  window._t3dTifBuildGrid=buildGrid;   /* dipakai juga oleh mode gabungan DXF+TIF */
+  window._t3dTifList=tifs;
   function buildGrid(l){
     var g=l.georaster, pw=Math.abs(g.pixelWidth), ph=Math.abs(g.pixelHeight), rows=g.values[0], nd=g.noDataValue;
     var west=g.xmin, east=g.xmin+g.width*pw, north=g.ymax, south=g.ymax-g.height*ph;
@@ -40567,6 +40782,7 @@ window.addEventListener('load',function(){ installRibbon(); });
     t3dFillTifSel(); var id=document.getElementById('t3d-tifsel').value, l=tifs().find(function(x){return x.id===id;});
     if(!l){ _t3dStatus('⚠ Belum ada DEM (TIF elevasi). Untuk foto/ortho berwarna pakai opsi "Foto/Ortho (TIF)"'); if(cb) cb.checked=false; return; }
     if(dx) dx.checked=false;
+    var cmb=document.getElementById('t3d-combodem'); if(cmb&&cmb.checked){ cmb.checked=false; var ob2=document.getElementById('t3d-combo-opts'), pb2=document.getElementById('t3d-combo-prio'); if(ob2)ob2.style.display='none'; if(pb2)pb2.style.display='none'; }
     _t3dStatus('Membaca DEM…'); await new Promise(function(r){ setTimeout(r,30); });
     var G=null; try{ G=buildGrid(l); }catch(e){ console.error(e); }
     if(!_t3d.map||_t3d.map!==m) return;
@@ -47992,13 +48208,35 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
   function dxfLayers(){
     return (typeof _shpLayers !== 'undefined' ? _shpLayers : []).filter(function(l){ return l && l.sourceType === 'dxf' && typeof _t3dLayerVisible === 'function' && _t3dLayerVisible(l); });
   }
-  function surfSig(){ return dxfLayers().map(function(l){ return l.id + ':' + ((l.features && l.features.length) || l.featCount || 0); }).join('|'); }
+  function picked(){ return dxfLayers().filter(function(l){ return !(F.skip && F.skip[l.id]); }); }
+  function isPartial(){ return picked().length < dxfLayers().length; }
+  function srcHtml(){ return '<div class="fl-sec"><div class="fl-t">Sumber DXF</div><div class="fl-src" style="display:flex;flex-direction:column;gap:6px"></div></div>'; }
+  function renderSrc(){
+    var ls = dxfLayers(), sk = F.skip || (F.skip = {});
+    var h = !ls.length ? '<div class="fl-hint">Belum ada layer DXF yang tampil.</div>'
+      : '<label class="fl-ck"><input type="checkbox" data-all' + (isPartial() ? '' : ' checked') + '> <b>Semua DXF</b></label>'
+        + ls.map(function(l, i){ return '<label class="fl-ck"><input type="checkbox" data-i="' + i + '"' + (sk[l.id] ? '' : ' checked') + '> <span style="overflow-wrap:anywhere">' + esc(l.name || l.fileName || ('DXF ' + (i + 1))) + '</span></label>'; }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('#flow-panel .fl-src'), function(box){
+      box.innerHTML = h;
+      box.onchange = function(e){
+        var t = e.target;
+        if (t.hasAttribute('data-all')) ls.forEach(function(l){ sk[l.id] = !t.checked; });
+        else sk[ls[+t.getAttribute('data-i')].id] = !t.checked;
+        var drainTab = !!box.closest('#fl-p2'); renderSrc();
+        if (box.closest('#fl-p3')){ ppPts(); if (PP.A && PP.B && (_lines || []).some(function(l){ return l.pipeGen; })) ppRoute(); return; }
+        if (!picked().length) return;
+        if (drainTab){ if ((_lines || []).some(function(l){ return l.drainGen; })) drain(); }
+        else if (flowItems().length) generate();
+      };
+    });
+  }
+  function surfSig(){ return picked().map(function(l){ return l.id + ':' + ((l.features && l.features.length) || l.featCount || 0); }).join('|'); }
 
   /* ── 1. permukaan → grid tinggi (Float32, NaN = tak ada data) ── */
   async function buildDem(resKey, setMsg){
     if (typeof _t3dBuildSolid !== 'function') throw new Error('Pembentuk permukaan tidak tersedia');
     try { if (typeof _t3dLoad === 'function') await _t3dLoad(); } catch(e0){}
-    var mesh = await _t3dBuildSolid(function(p){ setMsg('Membaca DXF ' + Math.round(p * 100) + '%'); }, { itemsOnly: true });
+    var mesh = await _t3dBuildSolid(function(p){ setMsg('Membaca DXF ' + Math.round(p * 100) + '%'); }, { itemsOnly: true, only: isPartial() ? picked() : null });
     if (!mesh || !mesh.items || !mesh.items.length) throw new Error('Tidak ada permukaan (3DFACE/mesh/garis ber-Z) pada layer DXF yang tampil.');
     var items = mesh.items, minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity, i, j;
     for (i = 0; i < items.length; i++){ var r = items[i].r; for (j = 0; j < r.length; j++){ var q = r[j]; if (!isFinite(q[2])) continue; if (q[0] < minLng) minLng = q[0]; if (q[0] > maxLng) maxLng = q[0]; if (q[1] < minLat) minLat = q[1]; if (q[1] > maxLat) maxLat = q[1]; } }
@@ -48316,6 +48554,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       + '<div class="fl-tabs" role="tablist"><button type="button" role="tab" id="fl-t1" aria-selected="true">Aliran hujan</button><button type="button" role="tab" id="fl-t2" aria-selected="false">Perimeter</button><button type="button" role="tab" id="fl-t3" aria-selected="false">Rute pipa</button></div>'
       + '<div class="fl-pane" id="fl-p1"><div class="fl-body">'
       + '<div class="fl-hint">Arah aliran air hujan di atas permukaan DXF yang tampil. Hasilnya garis biasa: titiknya bisa diedit, gayanya diubah, atau dihapus.</div>'
+      + srcHtml()
       + '<div class="fl-info" id="fl-info" role="status">Siap.</div>'
       + '<div class="fl-sec"><div class="fl-t">Kerapatan</div>'
       + '<div class="fl-f"><label for="fl-sp">Jarak antar garis</label><div class="fl-c"><input type="range" id="fl-sp" min="3" max="150" step="1" value="25"><input type="number" id="fl-spn" min="1" max="500" step="1" value="25" style="flex:0 0 58px;width:58px"></div></div>'
@@ -48337,6 +48576,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       + '<div class="fl-foot"><button class="pri" id="fl-go">Generate aliran</button><button id="fl-del">Hapus semua</button></div></div>'
       + '<div class="fl-pane" id="fl-p2" hidden><div class="fl-body">'
       + '<div class="fl-hint">Saluran drainase menyusuri batas (perimeter) objek DXF. Arah otomatis mengikuti elevasi: air turun dari titik tertinggi ke titik keluar (terendah), terbagi dua cabang. Arah bisa diatur manual.</div>'
+      + srcHtml()
       + '<div class="fl-info" id="dr-info" role="status">Siap. Tampilkan layer DXF lalu klik "Buat drainase".</div>'
       + '<div class="fl-sec"><div class="fl-t">Arah</div>'
       + '<div class="fl-f"><label for="dr-mode">Mode arah</label><select id="dr-mode"><option value="auto" selected>Otomatis: turun ke titik keluar</option><option value="cw">Searah jarum jam</option><option value="ccw">Berlawanan jarum jam</option></select></div>'
@@ -48348,11 +48588,15 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       + '<div class="fl-f"><label for="dr-simp">Penyederhanaan (m)</label><input type="number" id="dr-simp" min="0" step="0.5" value="2"></div></div>'
       + '<div class="fl-sec"><div class="fl-t">Gaya garis</div>'
       + '<div class="fl-f"><label for="dr-color">Warna</label><input type="color" id="dr-color" value="#0ea5e9"></div>'
+      + '<div class="fl-f"><label for="dr-st">Tipe</label><select id="dr-st">' + opts.replace(/ selected/g, '').replace('value="arrow-repeat"', 'value="arrow-repeat" selected') + '</select></div>'
       + '<div class="fl-f"><label for="dr-w">Ketebalan</label><div class="fl-c"><input type="range" id="dr-w" min="1" max="8" step="0.5" value="3"><span class="v" id="dr-wv">3</span></div></div>'
+      + '<div class="fl-f"><label for="dr-as">Ukuran panah</label><div class="fl-c"><input type="range" id="dr-as" min="0.5" max="2" step="0.1" value="1"><span class="v" id="dr-asv">1.0×</span></div></div>'
       + '<div class="fl-f"><label for="dr-ag">Jarak panah (m)</label><input type="number" id="dr-ag" min="0" step="5" value="50"></div></div>'
       + '</div><div class="fl-foot"><button class="pri" id="dr-go">Buat drainase</button><button id="dr-rev" title="Balik arah semua garis drainase">Balik arah</button><button id="dr-del">Hapus</button></div></div>'
       + '<div class="fl-pane" id="fl-p3" hidden><div class="fl-body">'
       + '<div class="fl-hint">Cari jalur pipa dari A ke B yang sebisa mungkin menurun (gravitasi) dan sedikit belokan. Hasil paling akurat dengan layer TIF/DEM atau DXF kontur. Jika air harus naik, hasilnya akan menyebutkan berapa tinggi dan di mana.</div>'
+      + '<div class="fl-sec"><div class="fl-t">Sumber elevasi</div><select id="pp-src"><option value="combo" selected>Gabungan DXF + DEM (jahitan)</option><option value="dxf">Kontur DXF saja</option><option value="tif">DEMNAS / TIF saja</option></select></div>'
+      + srcHtml()
       + '<div class="fl-info" id="pp-res" role="status">Pilih titik A (hulu) dan B (hilir) di peta.</div>'
       + '<div class="fl-sec"><div class="fl-t">Titik</div>'
       + '<div class="fl-f"><span class="l">Titik A (hulu)</span><button type="button" id="pp-a">Pilih di peta</button></div>'
@@ -48362,13 +48606,21 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       + '<div class="fl-sec"><div class="fl-t">Kriteria</div>'
       + '<div class="fl-f"><label for="pp-smin">Kemiringan min (%)</label><input type="number" id="pp-smin" min="0" step="0.1" value="1"></div>'
       + '<div class="fl-hint">Bagian yang lebih landai dari ini dihitung kurang mengalir.</div>'
+      + '<div class="fl-f"><label for="pp-up">Tanjakan maks (%)</label><input type="number" id="pp-up" min="2" step="1" value="10"></div>'
+      + '<div class="fl-hint">Dipakai bila B lebih tinggi dari A: jalur dibuat memanjang atau berkelok agar naik perlahan.</div>'
       + '<div class="fl-f"><label for="pp-smax">Kemiringan maks (%)</label><input type="number" id="pp-smax" min="1" step="1" value="25"></div>'
       + '<div class="fl-hint">Bagian yang lebih curam dihindari, dan jika tetap dilalui akan ditandai ungu.</div>'
       + '<label class="fl-ck"><input type="checkbox" id="pp-drop"> Izinkan terjun lurus (opsional)</label>'
       + '<div class="fl-hint">Jika aktif, jalur boleh lurus menurun curam (sumur terjun) tanpa dihindari. Bila garis lurus A ke B menurun terus tanpa tanjakan, garis lurus itu yang dipakai.</div>'
       + '<div class="fl-f"><label for="pp-bend">Hindari belokan</label><select id="pp-bend"><option value="0.5">Rendah</option><option value="1.5" selected>Sedang</option><option value="4">Tinggi</option></select></div>'
       + '<div class="fl-f"><label for="pp-res-q">Ketelitian</label><select id="pp-res-q"><option value="12000">Cepat</option><option value="30000" selected>Sedang</option><option value="60000">Halus</option></select></div>'
-      + '<div class="fl-f"><label for="pp-color">Warna rute</label><input type="color" id="pp-color" value="#1d4ed8"></div></div>'
+      + '</div>'
+      + '<div class="fl-sec"><div class="fl-t">Gaya garis</div>'
+      + '<div class="fl-f"><label for="pp-color">Warna</label><input type="color" id="pp-color" value="#1d4ed8"></div>'
+      + '<div class="fl-f"><label for="pp-st">Tipe</label><select id="pp-st">' + opts.replace(/ selected/g, '').replace('value="arrow-repeat"', 'value="arrow-repeat" selected') + '</select></div>'
+      + '<div class="fl-f"><label for="pp-w">Ketebalan</label><div class="fl-c"><input type="range" id="pp-w" min="1" max="8" step="0.5" value="4"><span class="v" id="pp-wv">4</span></div></div>'
+      + '<div class="fl-f"><label for="pp-as">Ukuran panah</label><div class="fl-c"><input type="range" id="pp-as" min="0.5" max="2" step="0.1" value="1"><span class="v" id="pp-asv">1.0×</span></div></div>'
+      + '<div class="fl-f"><label for="pp-ag">Jarak panah (m)</label><input type="number" id="pp-ag" min="0" step="5" value="40"></div></div>'
       + '</div><div class="fl-foot"><button class="pri" id="pp-go">Cari rute</button><button id="pp-prof" title="Buka profil elevasi rute">Profil</button><button id="pp-del">Hapus</button></div></div>';
     wrap.appendChild(p); F.built = true;
     $('fl-x').onclick = close;
@@ -48386,8 +48638,9 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
     $('pp-a').onclick = function(){ ppPick('A'); }; $('pp-b').onclick = function(){ ppPick('B'); };
     $('pp-sw').onclick = ppSwap; $('pp-go').onclick = ppRoute; $('pp-del').onclick = ppClear;
     $('pp-prof').onclick = function(){ var l = (_lines || []).find(function(x){ return x.pipeGen && !x.pipeWarn; }); if (!l){ ppRes('Belum ada rute. Klik "Cari rute" dulu.', 'err'); return; } if (typeof elevOpenModal === 'function') elevOpenModal(l.id); };
-    ['pp-smin', 'pp-smax', 'pp-drop', 'pp-bend', 'pp-res-q'].forEach(function(i){ $(i).addEventListener('change', function(){ if (PP.A && PP.B && (_lines || []).some(function(l){ return l.pipeGen; })) ppRoute(); }); });
-    $('pp-color').addEventListener('input', function(){ (_lines || []).forEach(function(l){ if (l.pipeGen && !l.pipeWarn){ l.color = $('pp-color').value; if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l); } }); done(); });
+    ['pp-up', 'pp-smin', 'pp-smax', 'pp-drop', 'pp-bend', 'pp-res-q'].forEach(function(i){ $(i).addEventListener('change', function(){ if (PP.A && PP.B && (_lines || []).some(function(l){ return l.pipeGen; })) ppRoute(); }); });
+    $('pp-src').addEventListener('change', function(){ ppPts(); if (PP.A && PP.B && (_lines || []).some(function(l){ return l.pipeGen; })) ppRoute(); });
+    ['pp-color', 'pp-w', 'pp-as', 'pp-st', 'pp-ag'].forEach(function(i){ $(i).addEventListener(i === 'pp-st' || i === 'pp-ag' ? 'change' : 'input', restylePipe); });
     $('dr-go').onclick = function(){ drain(); };
     $('dr-del').onclick = function(){
       var n = (_lines || []).filter(function(l){ return l.drainGen; }).length; if (!n){ dinfo('Belum ada drainase.'); return; }
@@ -48401,7 +48654,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
     };
     ['dr-mode', 'dr-off', 'dr-simp'].forEach(function(i){ $(i).addEventListener('change', function(){ if ((_lines || []).some(function(l){ return l.drainGen; })) drain(); }); });
     $('dr-w').addEventListener('input', function(){ $('dr-wv').textContent = this.value; restyleDrain(); });
-    $('dr-color').addEventListener('input', restyleDrain); $('dr-ag').addEventListener('change', restyleDrain);
+    $('dr-color').addEventListener('input', restyleDrain); $('dr-st').addEventListener('change', restyleDrain); $('dr-as').addEventListener('input', function(){ $('dr-asv').textContent = parseFloat(this.value).toFixed(1) + '×'; restyleDrain(); }); $('dr-ag').addEventListener('change', restyleDrain);
     $('dr-pick').onclick = pickOutlet;
     $('dr-clr').onclick = function(){ setOutlet(null); if ((_lines || []).some(function(l){ return l.drainGen; })) drain(); };
     $('fl-go').onclick = function(){ generate(); };
@@ -48423,7 +48676,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
     if (typeof _map === 'undefined' || !_map) return;
     setBusy(true);
     try{
-      var lays = dxfLayers(); if (!lays.length) throw new Error('Tidak ada layer DXF yang tampil. Upload/tampilkan DXF dulu.');
+      renderSrc(); if (!picked().length) throw new Error('Belum ada DXF yang dipilih/tampil. Centang di "Sumber DXF".');
       var resKey = $('fl-res').value, sg = surfSig();
       if (!F.dem || F.sig !== sg || F.res !== resKey){
         info('Membaca permukaan DXF…');
@@ -48450,16 +48703,52 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
   var PP = { A: null, B: null, mk: {}, busy: false };
   function ppRes(t, kind){ var e = $('pp-res'); if (e){ e.textContent = t; e.className = 'fl-info' + (kind ? ' ' + kind : ''); } }
   function fm(n, dp){ return Number(n).toLocaleString('id-ID', { minimumFractionDigits: dp, maximumFractionDigits: dp }); }
-  function ppHandles(){
-    var src = _elevAvailableSources(); if (!src.length) return [];
-    var sel = (_elevSelectedSources && _elevSelectedSources.length) ? _elevSelectedSources : src.map(function(x){ return { kind: x.kind, id: x.id }; });
-    var keys = src.map(function(x){ return x.kind + ':' + x.id; });
-    sel = sel.filter(function(x){ return keys.indexOf(x.kind + ':' + x.id) >= 0; });
-    if (!sel.length) sel = src.map(function(x){ return { kind: x.kind, id: x.id }; });
-    return _elevBuildSourceHandles(sel);
+  /* DXF dibaca dari permukaan segitiga (TIN) yang sama dengan Aliran hujan, bukan taksiran titik terdekat */
+  async function ppDxfHandle(){
+    if (!picked().length) return null;
+    var sig = surfSig() + '|' + isPartial();
+    if (!F.ppDem || F.ppSig !== sig){ F.ppDem = await buildDem('fine', ppRes); F.ppSig = sig; }
+    var D = F.ppDem;
+    return { kind: 'fn', dxf: true, name: 'Permukaan DXF', fn: function(lat, lng){
+      var x = (lng - D.minLng) * D.kx / D.cell - 0.5, y = (lat - D.minLat) * D.ky / D.cell - 0.5;
+      function at(i, j){ return i < 0 || j < 0 || i >= D.nx || j >= D.ny ? NaN : D.z[j * D.nx + i]; }
+      var ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, near = at(Math.round(x), Math.round(y));
+      if (near !== near) return null;
+      var a = at(ix, iy), b = at(ix + 1, iy), c = at(ix, iy + 1), d = at(ix + 1, iy + 1), v = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+      return v === v ? v : near;
+    } };
   }
-  function ppPts(){
-    var H = ppHandles(), out = [];
+  async function ppHandles(){
+    var mode = ($('pp-src') && $('pp-src').value) || 'combo';
+    var tif = mode === 'dxf' ? [] : _elevBuildSourceHandles(_elevAvailableSources().filter(function(x){ return x.kind === 'tif'; }).map(function(x){ return { kind: x.kind, id: x.id }; }));
+    var dx = mode === 'tif' ? null : await ppDxfHandle();
+    return dx ? [dx].concat(tif) : tif;
+  }
+  /* Jahitan DXF + DEM untuk area rute: DXF dipakai apa adanya; DEM di luarnya dikoreksi selisih (DXF − DEM) yang memudar 80–220 m */
+  async function ppStitch(H, nx, ny, cell, minx, miny, toLL){
+    var D = H.filter(function(h){ return h.dxf; }), T = H.filter(function(h){ return h.kind === 'tif'; });
+    if (!D.length || !T.length) return H;
+    var n = nx * ny, mask = new Uint8Array(n), diff = new Float32Array(n), edge = new Uint8Array(n), i, j, k;
+    for (j = 0; j < ny; j++){
+      for (i = 0; i < nx; i++){ k = j * nx + i; var ll = toLL(minx + i * cell, miny + j * cell), d = _elevSampleMosaic(D, ll[0], ll[1]).elev; if (d === null) continue; mask[k] = 1; var t = _elevSampleMosaic(T, ll[0], ll[1]).elev; diff[k] = t === null ? NaN : d - t; }
+      if (j % 12 === 0) await tick();
+    }
+    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++){ k = j * nx + i; if (!mask[k] || diff[k] !== diff[k]) continue;
+      if ((i > 0 && !mask[k - 1]) || (i < nx - 1 && !mask[k + 1]) || (j > 0 && !mask[k - nx]) || (j < ny - 1 && !mask[k + nx])) edge[k] = 1; }
+    var C = _t3dPushPull(diff, edge, nx, ny), dist = _t3dChamfer(mask, nx, ny, 1);
+    for (k = 0; k < n; k++){ if (mask[k]) continue; var L = Math.max(80, Math.min(220, Math.abs(C[k]) * 6)), u = Math.min(1, dist[k] * cell / L); C[k] *= 1 - u * u * u * (u * (u * 6 - 15) + 10); }
+    return [{ kind: 'fn', name: 'Jahitan DXF + DEM', fn: function(lat, lng){
+      var d = _elevSampleMosaic(D, lat, lng).elev; if (d !== null) return d;
+      var t = _elevSampleMosaic(T, lat, lng).elev; if (t === null) return null;
+      var o = toLL(0, 0), e = toLL(1, 1), x = ((lng - o[1]) / (e[1] - o[1]) - minx) / cell, y = ((lat - o[0]) / (e[0] - o[0]) - miny) / cell;
+      x = Math.max(0, Math.min(nx - 1.001, x)); y = Math.max(0, Math.min(ny - 1.001, y));
+      var ix = x | 0, iy = y | 0, fx = x - ix, fy = y - iy, q = iy * nx + ix;
+      return t + (C[q] * (1 - fx) + C[q + 1] * fx) * (1 - fy) + (C[q + nx] * (1 - fx) + C[q + nx + 1] * fx) * fy;
+    } }];
+  }
+  async function ppPts(){
+    var H = [], out = [];
+    try { H = await ppHandles(); } catch (e) { ppRes(e && e.message || String(e), 'err'); }
     ['A', 'B'].forEach(function(k){
       var p = PP[k]; if (!p){ out.push(k + ': belum dipilih'); return; }
       var e = H.length ? _elevSampleMosaic(H, p[0], p[1]).elev : null;
@@ -48525,8 +48814,8 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
     if (!_map) return;
     var ids = ['pp-go', 'pp-del', 'pp-sw'];
     try{
-      var H = ppHandles();
-      if (!H.length) throw new Error('Belum ada sumber elevasi. Upload GeoTIFF/DEM atau DXF berisi kontur dulu.');
+      var H = await ppHandles();
+      if (!H.length) throw new Error('Sumber elevasi yang dipilih belum ada. Upload TIF/DEM atau DXF berkontur, atau ganti "Sumber elevasi".');
       if (!PP.A || !PP.B) throw new Error('Pilih titik A dan B dulu.');
       PP.busy = true; ids.forEach(function(i){ $(i).disabled = true; });
       var A = PP.A, B = PP.B, lat0 = A[0], lng0 = A[1], ky = 110540, kx = 111320 * Math.cos(lat0 * Math.PI / 180);
@@ -48534,10 +48823,14 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       if (dist < 5) throw new Error('Titik A dan B terlalu dekat.');
       var smin = Math.max(0, parseFloat($('pp-smin').value) || 0) / 100, bendK = parseFloat($('pp-bend').value) || 1.5, maxCells = parseInt($('pp-res-q').value, 10) || 30000;
       var smax = Math.max(0.01, (parseFloat($('pp-smax').value) || 25) / 100), allowDrop = $('pp-drop').checked;
-      var margin = Math.max(60, dist * 0.6), minx = Math.min(0, bx) - margin, maxx = Math.max(0, bx) + margin, miny = Math.min(0, by) - margin, maxy = Math.max(0, by) + margin;
+      var gUp = Math.max(0.02, (parseFloat($('pp-up').value) || 10) / 100), e0 = _elevSampleMosaic(H, A[0], A[1]).elev, e1 = _elevSampleMosaic(H, B[0], B[1]).elev;
+      var climb = e0 !== null && e1 !== null && e1 > e0 + 1;
+      var margin = Math.max(60, dist * 0.6, climb ? Math.min(800, (e1 - e0) / gUp * 0.4) : 0), minx = Math.min(0, bx) - margin, maxx = Math.max(0, bx) + margin, miny = Math.min(0, by) - margin, maxy = Math.max(0, by) + margin;
       var cell = Math.max(1, Math.sqrt((maxx - minx) * (maxy - miny) / maxCells)), nx = Math.ceil((maxx - minx) / cell) + 1, ny = Math.ceil((maxy - miny) / cell) + 1, nC = nx * ny;
       function toLL(x, y){ return [lat0 + y / ky, lng0 + x / kx]; }
       ppRes('Membaca elevasi (' + nC.toLocaleString('id-ID') + ' sel)…'); await tick();
+      if ($('pp-src').value === 'combo') H = await ppStitch(H, nx, ny, cell, minx, miny, toLL);
+      window._pipeElev = H; H.label = $('pp-src').options[$('pp-src').selectedIndex].text;
       var z = new Float32Array(nC), have = 0, i, j;
       for (j = 0; j < ny; j++){
         for (i = 0; i < nx; i++){ var ll = toLL(minx + i * cell, miny + j * cell), e = _elevSampleMosaic(H, ll[0], ll[1]).elev; if (e === null || !isFinite(e)) z[j * nx + i] = NaN; else { z[j * nx + i] = e; have++; } }
@@ -48556,6 +48849,15 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       var start = sr * nx + sc, goal = gr * nx + gc;
       z[start] = zA; z[goal] = zB;
       var bendM = bendK * Math.max(cell * 3, dist * 0.02), UPW = 150;
+      var zs = z;
+      if (climb){   /* ratakan jenjang (radius ±12 m) agar lereng teras dibaca sebagai satu kemiringan */
+        var rad = Math.max(1, Math.round(12 / cell));
+        [[1, 0], [0, 1]].forEach(function(ax2){ var src2 = zs; zs = new Float32Array(nC);
+          for (var y2 = 0; y2 < ny; y2++) for (var x2 = 0; x2 < nx; x2++){ var k0 = y2 * nx + x2, sm = 0, cn = 0;
+            if (src2[k0] !== src2[k0]){ zs[k0] = NaN; continue; }
+            for (var o = -rad; o <= rad; o++){ var xx = x2 + o * ax2[0], yy = y2 + o * ax2[1]; if (xx < 0 || yy < 0 || xx >= nx || yy >= ny) continue; var v2 = src2[yy * nx + xx]; if (v2 === v2){ sm += v2; cn++; } }
+            zs[k0] = sm / cn; } });
+      }
       var g = new Float32Array(nC * 16).fill(Infinity), prev = new Int32Array(nC * 16).fill(-1), closed = new Uint8Array(nC * 16), heap = new Heap(), d0;
       for (d0 = 0; d0 < 16; d0++){ g[start * 16 + d0] = 0; heap.push(Math.hypot(sc - gc, sr - gr) * cell, start * 16 + d0); }
       var endS = -1, steps = 0;
@@ -48564,13 +48866,14 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
         var st = heap.pop(); if (closed[st]) continue; closed[st] = 1;
         var c = (st / 16) | 0, dd = st % 16, cx = c % nx, cy = (c - cx) / nx;
         if (c === goal){ endS = st; break; }
-        var gs = g[st], z1 = z[c];
+        var gs = g[st], z1 = zs[c];
         for (var q = 0; q < 16; q++){
           var ax = cx + DX[q], ay = cy + DY[q]; if (ax < 0 || ay < 0 || ax >= nx || ay >= ny) continue;
-          var c2 = ay * nx + ax, z2 = z[c2]; if (z2 !== z2) continue;
+          var c2 = ay * nx + ax, z2 = zs[c2]; if (z2 !== z2) continue;
           var s2 = c2 * 16 + q; if (closed[s2]) continue;
           var len = LEN[q] * cell, dz = z1 - z2, cost = len;
-          if (dz < 0) cost += -dz * UPW; else { var slp = dz / len; if (slp < smin) cost += len * 0.6 * (1 - slp / smin); else if (!allowDrop && slp > smax) cost += len * 2 * (slp / smax - 1); }
+          if (climb){ var up = -dz / len; if (up > gUp) cost += len * 8 * (up / gUp - 1); else if (dz > 0) cost += dz * 40; }
+          else if (dz < 0) cost += -dz * UPW; else { var slp = dz / len; if (slp < smin) cost += len * 0.6 * (1 - slp / smin); else if (!allowDrop && slp > smax) cost += len * 2 * (slp / smax - 1); }
           var da = Math.abs(ANG[q] - ANG[dd]); if (da > Math.PI) da = 2 * Math.PI - da;
           cost += bendM * da / (Math.PI / 4);
           var ng = gs + cost; if (ng < g[s2]){ g[s2] = ng; prev[s2] = st; heap.push(ng + Math.hypot(ax - gc, ay - gr) * cell, s2); }
@@ -48593,6 +48896,14 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       pts = pts.filter(function(p, k){ return k === 0 || Math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1]) > 0.01; });
       var step = Math.max(2, Math.min(cell / 2, dist / 150));
       var P = ppProfile(H, pts, step, toLL), runs = ppRuns(P), straight = ppProfile(H, [[0, 0], [bx, by]], step, toLL), sruns = ppRuns(straight);
+      if (climb){   /* tandai hanya bagian yang rata-rata 20 m-nya melampaui batas tanjakan */
+        runs = []; var cur = null;
+        for (var m2 = 0, n2 = 0; m2 < P.z.length - 1; m2++){
+          while (n2 < P.z.length - 1 && P.d[n2] - P.d[m2] < 20) n2++;
+          if ((P.z[n2] - P.z[m2]) / Math.max(20, P.d[n2] - P.d[m2]) > gUp * 1.25){ if (cur && m2 <= cur.i1) cur.i1 = n2; else { cur = { i0: m2, i1: n2 }; runs.push(cur); } }
+        }
+        runs.forEach(function(r){ r.rise = P.z[r.i1] - P.z[r.i0]; });
+      }
       function sum(a, f){ return a.reduce(function(m, r){ return m + f(r); }, 0); }
       var rise = sum(runs, function(r){ return r.rise; }), srise = sum(sruns, function(r){ return r.rise; }), maxRun = runs.reduce(function(m, r){ return Math.max(m, r.rise); }, 0);
       var steep = [], curS = null, k3;
@@ -48615,6 +48926,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
       function mk(name, ptsXY, col, w, style, warn){
         var ll = ptsXY.map(function(p){ var q = toLL(p[0], p[1]); return [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]; });
         var item = { id: 'line_' + (_uid++), name: name, color: col, points: ll, lineStyle: style, weight: w, opacity: 95, arrowSize: 1, arrowGapM: 40, zoomRef: zoom, pipeGen: true, pipeWarn: !!warn, layer: null };
+        if (warn) item.weight = pipeStyle().weight + 2; else Object.assign(item, pipeStyle());
         item.layer = _buildLineLayer(ll, item); item.layer.addTo(_map);
         if (item.layer._mainPolyline) item.layer._mainPolyline.bindPopup(_lineBuildPopupHtml(item));
         _lines.push(item); return item;
@@ -48628,7 +48940,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
         for (k = 1; k < pts.length - 1; k++){ acc += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (acc > d0 && acc < d1) out.push(pts[k]); }
         out.push(at(d1)); return out;
       }
-      runs.slice(0, 6).forEach(function(r, k){ mk('Tanjakan ' + (k + 1) + ' (naik ' + fm(r.rise, 1) + ' m)', cut(P.d[r.i0], P.d[r.i1]), '#dc2626', 6, 'solid', true); });
+      runs.slice(0, 6).forEach(function(r, k){ mk((climb ? 'Terlalu curam ' : 'Tanjakan ') + (k + 1) + ' (naik ' + fm(r.rise, 1) + ' m)', cut(P.d[r.i0], P.d[r.i1]), '#dc2626', 6, 'solid', true); });
       steep.slice(0, 6).forEach(function(r, k){ mk('Terjun ' + (k + 1) + ' (turun ' + fm(r.drop, 1) + ' m)', cut(P.d[r.i0], P.d[r.i1]), '#7c3aed', 6, 'solid', true); });
       done();
       var lines = [];
@@ -48640,6 +48952,11 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
         kind = 'warn'; head = 'Ada ' + runs.length + ' tanjakan, total naik ' + fm(rise, 1) + ' m (terbesar ' + fm(maxRun, 1) + ' m), ditandai merah. Aliran bebas tidak bisa melewatinya. Pipa bertekanan penuh masih mungkin karena B lebih rendah ' + fm(drop, 1) + ' m dari A, tetapi udara bisa terjebak di puncak.';
       } else {
         kind = 'ok'; head = 'Bisa gravitasi penuh: menurun dari A ke B, turun ' + fm(drop, 1) + ' m (rata-rata ' + fm(L1 ? drop / L1 * 100 : 0, 1) + '%).';
+      }
+      if (climb){
+        var over = sum(runs, function(r){ return P.d[r.i1] - P.d[r.i0]; });
+        head = 'Menanjak ' + fm(zB - zA, 1) + ' m sepanjang ' + fm(L1, 0) + ' m, rata-rata ' + fm((zB - zA) / L1 * 100, 1) + '% (batas ' + fm(gUp * 100, 0) + '%). ' + (over > 0 ? fm(over, 0) + ' m masih terlalu curam, ditandai merah.' : 'Tidak ada bagian yang jauh melampaui batas.') + ' Tetap perlu pompa.';
+        kind = 'warn';
       }
       lines.unshift(head);
       if (dnLen > 0 && flatLen / L1 > 0.1) lines.push(fm(flatLen / L1 * 100, 0) + '% jalur lebih landai dari ' + fm(smin * 100, 1) + '%: aliran lambat, risiko endapan.');
@@ -48654,10 +48971,24 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
   }
   /* ── 5. drainase perimeter ── */
   function dinfo(t, err){ var e = $('dr-info'); if (e){ e.textContent = t; e.className = 'fl-info' + (err ? ' err' : ''); } }
+  function pipeStyle(){
+    var w = parseFloat($('pp-w').value) || 4;
+    return { color: $('pp-color').value, weight: w, lineStyle: $('pp-st').value, arrowSize: parseFloat($('pp-as').value) || 1, arrowGapM: Math.max(0, parseFloat($('pp-ag').value) || 0) };
+  }
+  function restylePipe(){
+    var st = pipeStyle(); $('pp-wv').textContent = st.weight; $('pp-asv').textContent = st.arrowSize.toFixed(1) + '×';
+    var arr = (_lines || []).filter(function(l){ return l.pipeGen; }); if (!arr.length) return;
+    arr.forEach(function(l){
+      if (l.pipeWarn) l.weight = st.weight + 2;   /* penanda peringatan: warna tetap, hanya tebal mengikuti */
+      else Object.assign(l, st);
+      if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l);
+    });
+    done();
+  }
   function restyleDrain(){
     var arr = (_lines || []).filter(function(l){ return l.drainGen; }); if (!arr.length) return;
     var c = $('dr-color').value, w = parseFloat($('dr-w').value) || 3, ag = Math.max(0, parseFloat($('dr-ag').value) || 0);
-    arr.forEach(function(l){ l.color = c; l.weight = w; l.arrowGapM = ag; if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l); });
+    arr.forEach(function(l){ l.color = c; l.weight = w; l.arrowGapM = ag; l.lineStyle = $('dr-st').value; l.arrowSize = parseFloat($('dr-as').value) || 1; if (typeof _rebuildLineLayer === 'function') _rebuildLineLayer(l); });
     done();
   }
   function setOutlet(ll){
@@ -48680,7 +49011,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
     if (typeof _map === 'undefined' || !_map) return;
     setBusy(true); ['dr-go', 'dr-del', 'dr-rev'].forEach(function(i){ $(i).disabled = true; });
     try{
-      if (!dxfLayers().length) throw new Error('Tidak ada layer DXF yang tampil.');
+      renderSrc(); if (!picked().length) throw new Error('Belum ada DXF yang dipilih/tampil. Centang di "Sumber DXF".');
       var resKey = $('fl-res') ? $('fl-res').value : 'mid', sg = surfSig();
       if (!F.dem || F.sig !== sg || F.res !== resKey){ dinfo('Membaca permukaan DXF…'); F.dem = null; F.dem = await buildDem(resKey, dinfo); F.sig = sg; F.res = resKey; }
       var D = F.dem; dinfo('Mencari batas objek…'); await tick();
@@ -48708,8 +49039,8 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
           if (closed) arc.push(arc[0]);
           var ll = arc.map(function(p){ return [Math.round((D.minLat + p[1] / D.ky) * 1e7) / 1e7, Math.round((D.minLng + p[0] / D.kx) * 1e7) / 1e7]; });
           if (ll.length < 2) return;
-          var item = { id: 'line_' + (_uid++), name: 'Drainase perimeter ' + (no++), color: st.color, points: ll, lineStyle: 'arrow-repeat', weight: st.weight, opacity: 95,
-            arrowSize: 1, arrowGapM: st.ag, zoomRef: zoom, drainGen: true, layer: null };
+          var item = { id: 'line_' + (_uid++), name: 'Drainase perimeter ' + (no++), color: st.color, points: ll, lineStyle: $('dr-st').value, weight: st.weight, opacity: 95,
+            arrowSize: parseFloat($('dr-as').value) || 1, arrowGapM: st.ag, zoomRef: zoom, drainGen: true, layer: null };
           item.layer = _buildLineLayer(ll, item); item.layer.addTo(_map);
           if (item.layer._mainPolyline) item.layer._mainPolyline.bindPopup(_lineBuildPopupHtml(item));
           _lines.push(item); made++;
@@ -48722,7 +49053,7 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
     setBusy(false); ['dr-go', 'dr-del', 'dr-rev'].forEach(function(i){ $(i).disabled = false; });
   }
   function open(){
-    build(); $('flow-panel').classList.add('on');
+    build(); $('flow-panel').classList.add('on'); renderSrc(); $('flow-panel').onmouseenter = renderSrc;
     if (!flowItems().length){
       var lays = dxfLayers();
       info(lays.length ? 'Layer DXF tampil: ' + lays.length + '. Atur kerapatan lalu klik "Generate aliran".' : 'Belum ada layer DXF yang tampil. Upload/tampilkan DXF dulu.', !lays.length);
@@ -48770,6 +49101,72 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
   if (tabs) { mo.push(new MutationObserver(queue)); mo[1].observe(tabs, { childList: true, characterData: true, subtree: true }); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(queue);
   queue();
+})();
+</script>
+<script>
+/* ═══ Klik tembus + SNAP ke titik/garis (v6.8z72) ═══ */
+(function(){
+  if (!window.L) return;
+  var P = L.Map.prototype, dot = null;
+  function active(m){
+    if (typeof _map === 'undefined' || m !== _map) return false;
+    var c = m.getContainer();
+    if (/sg-th-picking|sg-ca-picking|sg-dxa-picking/.test(c.className)) return false;   /* alat ini memang memilih objek */
+    return (typeof _mode !== 'undefined' && !!_mode) || c.style.cursor === 'crosshair';
+  }
+  function snapAt(m, ll){
+    if (typeof _snapMode !== 'undefined' && !_snapMode) return null;
+    var p = m.latLngToLayerPoint(ll), tol = L.Browser.touch ? 18 : 12, bv = null, dv = tol, bs = null, ds = tol;
+    function vertex(v){ var d = p.distanceTo(m.latLngToLayerPoint(v)); if (d <= dv){ dv = d; bv = L.latLng(v); } }
+    m.eachLayer(function(l){
+      if (l === dot || l.options.interactive === false) return;
+      if (l instanceof L.Polyline){
+        var b = l._pxBounds;
+        if (!b || p.x < b.min.x - tol || p.x > b.max.x + tol || p.y < b.min.y - tol || p.y > b.max.y + tol) return;
+        var closed = l instanceof L.Polygon;
+        (function walk(a){
+          if (!a.length) return;
+          if (Array.isArray(a[0]) || (a[0] && a[0].lat === undefined)){ a.forEach(walk); return; }
+          var q = a.map(function(v){ return m.project(v).subtract(m.getPixelOrigin()); });
+          for (var i = 0; i < q.length; i++){
+            var d = p.distanceTo(q[i]); if (d <= dv){ dv = d; bv = a[i]; }
+            var j = i + 1; if (j === q.length){ if (!closed) break; j = 0; }
+            var dx = q[j].x - q[i].x, dy = q[j].y - q[i].y, len = dx * dx + dy * dy; if (!len) continue;
+            var t = Math.max(0, Math.min(1, ((p.x - q[i].x) * dx + (p.y - q[i].y) * dy) / len));
+            var s = L.point(q[i].x + t * dx, q[i].y + t * dy), e = p.distanceTo(s);
+            if (e <= ds){ ds = e; bs = s; }
+          }
+        })(l.getLatLngs());
+      } else if ((l instanceof L.Marker || l instanceof L.CircleMarker) && l.getLatLng) vertex(l.getLatLng());
+    });
+    /* titik/ujung didahulukan daripada badan garis */
+    return bv || (bs ? m.unproject(bs.add(m.getPixelOrigin())) : null);
+  }
+  var find = P._findEventTargets;
+  P._findEventTargets = function(e, type){
+    var t = find.apply(this, arguments);
+    if (/^(click|preclick|dblclick|mousemove)$/.test(type) && active(this)){
+      if (t[0] && t[0] !== this && t[0].options && t[0].options.draggable) return t;   /* pegangan edit tetap bisa dipakai */
+      return [this];
+    }
+    return t;
+  };
+  var dom = P._fireDOMEvent;
+  P._fireDOMEvent = function(e, type, canvasTargets){
+    return dom.call(this, e, type, active(this) ? undefined : canvasTargets);
+  };
+  var fire = P.fire;
+  P.fire = function(type, data){
+    if (data && data.originalEvent && data.latlng && active(this)){
+      if (type === 'click' || type === 'preclick' || type === 'dblclick'){ var s = snapAt(this, data.latlng); if (s) data.latlng = s; }
+      else if (type === 'mousemove'){
+        var h = snapAt(this, data.latlng);
+        if (h){ if (!dot) dot = L.circleMarker(h, { radius: 7, color: '#e11d48', weight: 2, fill: false, interactive: false }); dot.setLatLng(h); if (!this.hasLayer(dot)) dot.addTo(this); }
+        else if (dot && this.hasLayer(dot)) this.removeLayer(dot);
+      }
+    } else if (dot && type === 'mousemove' && this.hasLayer(dot)) this.removeLayer(dot);
+    return fire.apply(this, arguments);
+  };
 })();
 </script>
 </body>
