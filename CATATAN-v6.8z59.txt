@@ -1,0 +1,10 @@
+v6.8z59, performa: GPU dan CPU. Hasil perhitungan tidak berubah.
+- Semua konteks WebGL (peta 3D MapLibre, tampilan three.js) meminta GPU performa tinggi (powerPreference). Browser dan sistem operasi tetap yang memutuskan.
+- Pool Web Worker mengikuti jumlah inti CPU (jumlah inti dikurangi satu, maksimum 8). Worker dibuat saat dibutuhkan dan dimatikan setelah 20 detik menganggur.
+- Relief 3D dari DXF (interpolasi empat arah dan penghalusan) berjalan di Worker untuk grid mulai 1,5 juta sel. Grid lebih kecil tetap sinkron. Selisih terbesar terhadap versi lama 0,00003 m.
+- Pool GeoTIFF naik dari maksimum 4 ke 8 Worker.
+- Lencana status di bilah atas (desktop): GPU aktif, GPU hemat, Tanpa GPU, Tanpa WebGL; saat Worker bekerja tampil CPU terpakai/maks.
+- Setting > Sistem > Performa: status GPU dan CPU, saklar GPU performa tinggi (berlaku setelah muat ulang) dan saklar Worker paralel (berlaku langsung). Pilihan disimpan di browser.
+- Peringatan satu kali per sesi bila grafis masih lewat CPU.
+Agar GPU diskrit dipakai: aktifkan akselerasi perangkat keras di browser, lalu di Windows (Setelan, Sistem, Tampilan, Grafik) set browser ke Performa tinggi. Cek di chrome://gpu.
+Muat ulang sekali agar service worker memakai versi baru.

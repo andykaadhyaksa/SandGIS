@@ -1,0 +1,10 @@
+v6.8z58, desain ulang putih dan hijau kalem. Hanya tampilan; fitur dan perhitungan tidak diubah.
+- Aksen hijau diredam dan dipakai hemat; sisa hijau terang tertanam diganti token tema (123 hex, 40 rgba).
+- Tab ribbon netral dengan garis aktif tipis; tombol Proyek berbingkai, bukan hijau penuh.
+- Lampu autosave datar tanpa cahaya dan kedip.
+- Target sentuh, cincin fokus, nama aksesibel (slider zoom, Generate Peta, Berkas terlampir).
+- Bilah atas HP muat satu baris; Simpan sebagai ada di tab Proyek.
+- Kontras teks peringatan, galat dan lencana GPS lolos AA.
+- 997 em dash di teks dan komentar diganti.
+- Skala huruf minimal 11 px.
+Muat ulang sekali agar service worker memakai versi baru.
