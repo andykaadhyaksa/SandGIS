@@ -37499,6 +37499,23 @@ function _t3dPondBlend(g, gx, gy, nat) {
   var z=sz/sw, t=Math.min(nat,z); return nat+(t-nat)*Math.min(1,sw);
 }
 function _t3dDemSignature(ls) { return ls.map(function(l){ return l.id+':'+(l.subVis?l.subVis.join(''):'')+(_isPondLayer(l)?':'+(l.features?l.features.length:0)+':'+JSON.stringify(l.features&&l.features[0]&&l.features[0].properties&&l.features[0].properties.pond):''); }).join('|'); }
+/* Siapkan pembaca elevasi medan global (Terrarium) untuk seluruh cakupan grid; hasilnya fungsi sinkron (mx,my mercator). */
+async function _t3dGlobalSampler(g) {
+  var HALF=20037508.342789244, z=15, size, x0, x1, y0, y1;
+  do { z--; size=2*HALF/Math.pow(2,z);
+    x0=Math.floor((g.minX+HALF)/size-0.01); x1=Math.floor((g.minX+g.w*g.cs+HALF)/size+0.01);
+    y0=Math.floor((HALF-g.maxY)/size-0.01); y1=Math.floor((HALF-g.maxY+g.h*g.cs)/size+0.01);
+  } while (z>8 && (x1-x0+1)*(y1-y0+1)>48);
+  var tiles={}, jobs=[];
+  for (var x=x0;x<=x1;x++) for (var y=y0;y<=y1;y++) (function(k){ jobs.push(_t3dTerrTile(z,x,y).then(function(a){ tiles[k]=a; })); })(x+'/'+y);
+  await Promise.all(jobs);
+  var res=size/256;
+  function px(i,j){ var t=tiles[Math.floor(i/256)+'/'+Math.floor(j/256)]; return t ? t[(((j%256)+256)%256)*256+(((i%256)+256)%256)] : NaN; }
+  return function(mx,my){
+    var gx=(mx+HALF)/res-0.5, gy=(HALF-my)/res-0.5, i=Math.floor(gx), j=Math.floor(gy), fx=gx-i, fy=gy-j;
+    return (px(i,j)*(1-fx)+px(i+1,j)*fx)*(1-fy)+(px(i,j+1)*(1-fx)+px(i+1,j+1)*fx)*fy;
+  };
+}
 async function t3dBuildDxfDem() {
   if (_t3dDemBusy) return false; _t3dDemBusy = true;
   try {
@@ -37528,6 +37545,7 @@ async function t3dBuildDxfDem() {
     }
     if (segs<20 && !pondCells) { _t3dStatus(missing?'⚠ Muat ulang file DXF (berkas asli tidak tersimpan) lalu coba lagi':'⚠ Elevasi (Z) kontur tidak ditemukan di DXF'); return false; }
     _t3dStatus('Menginterpolasi relief…'); await new Promise(function(r){ setTimeout(r,30); });
+    var _raw=segs>=20?new Float32Array(g.Z):null;
     if (segs>=20) { var _z0=pondCells?new Float32Array(g.Z):null; await _t3dInterpAsync(g); await _t3dSmoothAsync(g,2); g.hasRelief=true;
       /* v6.8z16: relief hasil INTERPOLASI jauh dari data kontur asli (> 40 m) di sekitar kolam dikosongkan → di sana medan = medan global (Terrarium),
          sama dgn acuan elevasi bibir kolam. Kontur DXF lain (mis. gunung manis) yang diinterpolasi ratusan meter ke arah kolam dulu membuat kolam melayang.
@@ -37545,7 +37563,11 @@ async function t3dBuildDxfDem() {
         var _cs=ls.filter(function(l){ return l.sourceType==='dxf'; }).map(function(l){ return l.id+':'+(l.features?l.features.length:0); }).join('|');
         var _c=await _t3dCorrGet(_rim,_cs);
         if (_c) { for (var gy=0;gy<g.h;gy++) { var my=g.maxY-(gy+0.5)*g.cs; for (var gx=0;gx<g.w;gx++) { var k=gy*g.w+gx; if (g.Z[k]===g.Z[k]) g.Z[k]+=_t3dCorrAt(_c,g.minX+(gx+0.5)*g.cs,my); } } g._corr=true; } } catch(ed){ console.warn('[3D] koreksi', ed); } }
-    _t3dDem=g; _t3dDemSig=sig; return true;
+    /* jahitan yang sama dengan mode DXF+TIF, dengan medan global sebagai DEM; dijalankan setelah koreksi datum */
+    var _jahit=true;
+    if (_raw) { try { _t3dStatus('Menjahit kontur DXF ke medan global…'); _t3dSeamlessMerge(g, _raw, true, 'dxf', await _t3dGlobalSampler(g)); g._edgeFade=true; }
+      catch(ej) { _jahit=false; console.warn('[3D] jahit medan global', ej); } }
+    _t3dDem=g; _t3dDemSig=_jahit?sig:''; return true;
   } catch(e) { console.error('[3D] relief DXF gagal', e); _t3dStatus('⚠ Gagal membaca kontur DXF: '+(e&&e.message||e)); return false; }
   finally { _t3dDemBusy=false; }
 }
@@ -37580,7 +37602,7 @@ function t3dRegisterDemProtocol() {
             var gx2=gx+si*ss, gy2=gy+sj*ss; if (!_t3dPondTouch(g,gx2,gy2)) continue;   /* v6.8z16: hanya sampel yang kena pengaruh kolam, jika tidak, filter-minimum mengikis seluruh relief DXF lain (bergerigi) */
             var vs2=_t3dSampleGrid(g,gx2,gy2), vb=_t3dPondBlend(g,gx2,gy2,(vs2===vs2)?vs2:nat0); if (vb<v) v=vb; } }
         if (v!==v) continue;
-        if (g._comboTif) { var eg=Math.max(0,Math.min(1,Math.min(gx,gy,g.w-gx,g.h-gy)*g.cs/100)), nt=d[o0]*256+d[o0+1]+d[o0+2]/256-32768; v=nt+(v-nt)*eg*eg*(3-2*eg); }
+        if (g._comboTif||g._edgeFade) { var eg=Math.max(0,Math.min(1,Math.min(gx,gy,g.w-gx,g.h-gy)*g.cs/100)), nt=d[o0]*256+d[o0+1]+d[o0+2]/256-32768; v=nt+(v-nt)*eg*eg*(3-2*eg); }
         var q=v+32768, R=Math.floor(q/256), G=Math.floor(q)-R*256, B=Math.floor((q-Math.floor(q))*256), o=(j*256+i)*4;
         d[o]=R; d[o+1]=G; d[o+2]=B; d[o+3]=255; } }
     ctx.putImageData(im,0,0);
@@ -38071,7 +38093,19 @@ var _t3dEarcut=(function(){ var module,exports,define; !function(t,n){"object"==
  return (window.earcut&&(window.earcut.default||window.earcut))||null; })();
 /* Fallback permukaan: DXF tanpa 3DFACE/polyface/MESH tapi berisi garis 3D ber-Z (bench / kontur) →
    TIN dari titik-titik garis (Delaunay), segitiga "jembatan" yang terlalu panjang dibuang. */
+/* Setiap layer DXF ditriangulasi sendiri supaya dua desain tidak tersambung segitiga. Garis non-DXF tetap satu kelompok. */
 function _t3dTinItems(items, extraLines, extraRgb, opt) {
+  var ls=(opt&&opt.only)?opt.only:(typeof _shpLayers!=='undefined'?_shpLayers:[]).filter(function(l){ return _t3dLayerVisible(l) && !l.isBig && !(typeof _pondIsLayer==='function' && _pondIsLayer(l)); });
+  var groups=[], rest=[];
+  ls.forEach(function(l){ if (l.sourceType==='dxf') groups.push({ls:[l],xl:[]}); else rest.push(l); });
+  if (rest.length) groups.push({ls:rest,xl:[]});
+  var big={};
+  (extraLines||[]).forEach(function(cs){ var k=(cs&&cs.__lid)||'x'; if (!big[k]) groups.push(big[k]={ls:[],xl:[]}); big[k].xl.push(cs); });
+  var out={n:0,capped:0,cap:0,reason:'pts'};
+  groups.forEach(function(gr){ var r=_t3dTinGroup(items, gr.xl, extraRgb, {only:gr.ls}); out.n+=r.n||0; out.capped+=r.capped||0; out.cap+=r.cap||0; if (r.reason) out.reason=r.reason; });
+  return out;
+}
+function _t3dTinGroup(items, extraLines, extraRgb, opt) {
   var D=_t3dDelaunator; if (!D) return {n:0,reason:'lib'};
   var MC=maplibregl.MercatorCoordinate, pts=[], lineOf=[], org=null, unit=1, lid=0, LIMP=150000;
   var layers=(typeof _shpLayers!=='undefined'?_shpLayers:[]).filter(function(l){ return _t3dLayerVisible(l) && !l.isBig && !(typeof _pondIsLayer==='function' && _pondIsLayer(l)); });
@@ -38352,7 +38386,7 @@ async function _t3dBuildSolid(progress, opts) {
       var _own=_t3dHex2Rgb(bl2.solidColor||bl2.color||bl2.fillBaseColor); xrgb=xrgb||_own;
       var _xn0=xl.length;
       try { await _t3dScanMeshBig(bl2, [], _own, progress, xl); } catch(e2) { console.warn('[3D solid] baca garis', e2); }
-      for (var _xj=_xn0; _xj<xl.length; _xj++) { try { xl[_xj].__rgb=_own; } catch(e3) {} }   /* v6.8z41: warna per layer untuk TIN dari garis */
+      for (var _xj=_xn0; _xj<xl.length; _xj++) { try { xl[_xj].__rgb=_own; xl[_xj].__lid=bl2.id; } catch(e3) {} }   /* v6.8z41: warna per layer untuk TIN dari garis */
     }
     var _pk=items.splice(_meshN,items.length-_meshN);   /* v6.8z17: segitiga TIN harus berada SEBELUM item kolam; sebelumnya TIN dianggap 'kolam' (tinggi mutlak, tidak menempel) → solid melayang */
     var tr=_t3dTinItems(items, xl, xrgb, _meshN?{only:_noFaceSmall}:null); if (!_meshN) _t3d._solidTypes={}; _pondItemStart=items.length; for (var _pj=0;_pj<_pk.length;_pj++) items.push(_pk[_pj]);
