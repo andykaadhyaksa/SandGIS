@@ -1,0 +1,20 @@
+SandGIS v6.8z62
+
+1. App tidak lagi "mulai dari nol" setelah ditinggal
+   - Posisi peta, tab ribbon, panel survey dan project dipulihkan otomatis (tanpa banner autosave).
+   - Tracking yang aktif dilanjutkan otomatis; bagian saat app tertutup digambar putus-putus.
+   - Draf Tandai Titik (nama, catatan, foto) dipulihkan.
+   - Kamera dalam app: HP tidak membuka aplikasi kamera lain, jadi app tidak ditinggalkan.
+   Catatan: web tidak bisa mencegah Android/Chrome menutup tab di latar belakang.
+
+2. Tracking realtime dan presisi
+   - Filter Kalman 2D baru (gerak + percepatan), jejak digambar sampai posisi sekarang.
+   - Titik direkam lebih rapat dan mengikuti tikungan; batas akurasi default 50 m, jarak minimal 1 m.
+   - Pengaturan lama direset sekali ke nilai baru.
+   Catatan: GPS tidak mengirim data saat layar mati atau app di latar belakang.
+
+3. Foto ke galeri
+   - Simpan titik mengunduh foto asli (dari kamera) dan versi geotag (EXIF GPS + stempel).
+   - Nama file: SandGIS_<nama>_<tanggal-jam>_asli / _geotag.
+   - Masuk album "Download". Chrome meminta izin unduh banyak file satu kali: pilih Izinkan.
+   - Pengaturan: Survey > Pengaturan > Kamera dan Simpan ke galeri.

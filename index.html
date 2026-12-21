@@ -175,6 +175,39 @@
   };
 })();
 </script>
+<script id="sg-sess">
+/* Sesi terakhir: bila app dibuka ulang tak lama setelah ditutup sistem di latar belakang, lanjutkan dari posisi terakhir */
+(function(){
+  'use strict';
+  var KEY='sg-sess', MAX=6*3600*1000, prev=null, armed=false, done=false;
+  try{ prev=JSON.parse(localStorage.getItem(KEY)||'null'); }catch(e){}
+  if(!prev||!prev.t||Date.now()-prev.t>MAX) prev=null;
+  window.__sgResume=prev;
+  function snap(vis){
+    if(!armed) return;
+    var s={t:Date.now(),vis:vis||document.visibilityState}, m=window._map;
+    try{ if(m&&m.getCenter){ var c=m.getCenter(); s.view={lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6),z:m.getZoom()}; } }catch(e){}
+    try{ var tab=document.querySelector('#rg-tabs .rg-tab[aria-selected="true"]'); if(tab) s.rib=tab.dataset.t||null; }catch(e){}
+    try{ var pn=document.getElementById('sv-panel'); if(pn&&pn.classList.contains('on')){ var tb=document.querySelector('#sv-tabs button.on'); s.sv={tab:(tb&&tb.dataset.t)||'pos'}; } }catch(e){}
+    try{ localStorage.setItem(KEY,JSON.stringify(s)); }catch(e){}
+  }
+  window.sgResumeUI=function(){
+    if(done) return; done=true;
+    setTimeout(function(){
+      var m=window._map;
+      try{ if(prev&&prev.view&&m&&m.setView) m.setView([prev.view.lat,prev.view.lng],prev.view.z,{animate:false}); }catch(e){}
+      try{ if(prev&&prev.rib&&prev.rib!=='file'){ var el=document.querySelector('#rg-tabs .rg-tab[data-t="'+prev.rib+'"]'); if(el&&el.getAttribute('aria-selected')!=='true') el.click(); } }catch(e){}
+      try{ if(prev&&prev.sv&&window.SandSurvey) window.SandSurvey.openPanel(prev.sv.tab); }catch(e){}
+      armed=true;
+    },350);
+  };
+  document.addEventListener('visibilitychange',function(){ snap(); });
+  window.addEventListener('pagehide',function(){ snap('hidden'); });
+  setInterval(function(){ if(document.visibilityState==='visible') snap(); },6000);
+  /* tanpa autosave pun tampilan tetap dipulihkan; tanpa sesi sebelumnya, mulai merekam sesi baru */
+  setTimeout(function(){ if(!done) window.sgResumeUI(); },4500);
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="manifest-v5.webmanifest">
@@ -37073,7 +37106,18 @@ onmessage = function (e) {
     refreshLamp();
     if(!enabled) return;
     dbGet().then(function(rec){
-      if(rec && rec.json && rec.count>0) showBanner(rec);
+      if(rec && rec.json && rec.count>0){
+        var rs=window.__sgResume;
+        if(rs && rec.savedAt && Date.now()-rec.savedAt<24*3600*1000){
+          var tries=0, go=function(){
+            if(!(typeof window._applyProjectState==='function' && window._map) && tries++<60) return setTimeout(go,250);
+            try{ held=false; window._applyProjectState(JSON.parse(rec.json)); if(typeof window.sgFileRestore==='function') window.sgFileRestore(); if(typeof toast==='function') toast('Project dilanjutkan dari sesi terakhir','ok'); if(window.sgResumeUI) window.sgResumeUI(); }
+            catch(e){ console.warn('[Autosave] pulih otomatis gagal',e); showBanner(rec); }
+          };
+          go(); return;
+        }
+        showBanner(rec);
+      } else if(window.sgResumeUI) window.sgResumeUI();
     }).catch(function(e){ console.warn('[Autosave] baca:',e); });
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(init,900); });
@@ -39269,8 +39313,8 @@ function dl(blob,name){ var a=document.createElement('a'); a.href=URL.createObje
 function safeName(s){ return String(s||'survey').replace(/[^a-z0-9\-_ ]/gi,'').trim().replace(/\s+/g,'-')||'survey'; }
 
 /* ─── Pengaturan ─── */
-var DEF={maxAcc:30,minDist:4,kalman:true,avgN:12,avgMax:30,keepAwake:true,follow:true,stampMap:'osm',photoMax:2048,showOnMap:true,arrows:true,autoLayer:true};
-var S=(function(){ var o={}; try{ o=JSON.parse(localStorage.getItem('sv_settings')||'{}'); }catch(e){} var r={}; for(var k in DEF) r[k]=(o[k]!==undefined?o[k]:DEF[k]); return r; })();
+var DEF={v:2,maxAcc:50,minDist:1,kalman:true,avgN:12,avgMax:30,keepAwake:true,follow:true,stampMap:'osm',photoMax:2048,showOnMap:true,arrows:true,autoLayer:true,camera:'app',gallery:'both'};
+var S=(function(){ var o={}; try{ o=JSON.parse(localStorage.getItem('sv_settings')||'{}'); }catch(e){} var r={}; for(var k in DEF) r[k]=(o[k]!==undefined?o[k]:DEF[k]); if((o.v||1)<2){ r.maxAcc=DEF.maxAcc; r.minDist=DEF.minDist; r.kalman=true; r.v=2; try{ localStorage.setItem('sv_settings',JSON.stringify(r)); }catch(e){} } return r; })();
 function saveS(){ try{ localStorage.setItem('sv_settings',JSON.stringify(S)); }catch(e){} }
 
 /* ─── Penyimpanan (IndexedDB) ─── */
@@ -39289,12 +39333,28 @@ function getPhoto(id){ if(memPhotos[id]) return Promise.resolve(memPhotos[id]); 
 var st={ watchId:null, raw:null, cur:null, tracking:false, paused:false, track:null, pausedAt:0, skipped:0, tracks:[], points:[], avg:null,
   kf:null, wake:null, tick:null, grp:null, meMk:null, meCirc:null, trkLines:{}, ptMks:{}, tab:'pos', follow:S.follow, firstFix:false, lastSave:0, err:null, modal:null };
 
-/* ─── Kalman (smoothing posisi, Q = m/s) ─── */
-function KF(q){ this.q=q; this.v=-1; }
-KF.prototype.proc=function(lat,lng,acc,t,spd){ acc=Math.max(acc||10,1); var q=(spd!=null&&isFinite(spd)&&spd>=0)?Math.min(Math.max(spd*1.2+0.6,0.6),20):this.q; if(this.v<0){ this.lat=lat; this.lng=lng; this.v=acc*acc; this.t=t; }
-  else{ var dt=t-this.t; if(dt>0){ this.v+=dt/1000*q*q; this.t=t; } var K=this.v/(this.v+acc*acc); this.lat+=K*(lat-this.lat); this.lng+=K*(lng-this.lng); this.v=(1-K)*this.v; }
-  return {lat:this.lat,lng:this.lng,acc:Math.sqrt(this.v)}; };
-
+/* ─── Filter gerak 2D (kecepatan konstan) dalam meter lokal: mengikuti tikungan tanpa tertinggal ─── */
+var KF_SA0=0.3, KF_SAG=0.7;   /* percepatan dasar (m/s²) dan penguat saat bermanuver */
+function KF(){ this.ok=false; this.m=1; }
+KF.prototype.out=function(acc){ var s=Math.hypot(this.v[0],this.v[1]);
+  return {lat:this.lat0+this.p[1]/this.ky,lng:this.lng0+this.p[0]/this.kx,acc:Math.sqrt((this.P[0][0]+this.P[1][0])/2),spd:s,hdg:s>0.5?(Math.atan2(this.v[0],this.v[1])*180/Math.PI+360)%360:null}; };
+KF.prototype.proc=function(lat,lng,acc,t,spd,hdg){ acc=Math.min(Math.max(acc||10,3),200);
+  if(!this.ok){ this.ok=true; this.lat0=lat; this.lng0=lng; this.kx=111320*Math.cos(lat*Math.PI/180); this.ky=110574; this.t=t;
+    this.p=[0,0]; this.v=[0,0]; this.P=[[acc*acc,0,25],[acc*acc,0,25]]; return this.out(acc); }
+  var dt=Math.min(Math.max((t-this.t)/1000,0.05),30); this.t=t;
+  var z=[(lng-this.lng0)*this.kx,(lat-this.lat0)*this.ky], sp=Math.hypot(this.v[0],this.v[1]);
+  var sa=Math.min(KF_SA0+KF_SAG*Math.max(0,this.m-1.6),4), q=sa*sa, hasV=(spd!=null&&isFinite(spd)&&spd>=0.5&&hdg!=null&&isFinite(hdg));
+  var vz=hasV?[spd*Math.sin(hdg*Math.PI/180),spd*Math.cos(hdg*Math.PI/180)]:null;
+  var m2=0;
+  for(var a=0;a<2;a++){ var P=this.P[a], p=this.p[a]+this.v[a]*dt, v=this.v[a];
+    var p00=P[0]+dt*(2*P[1]+dt*P[2])+q*dt*dt*dt*dt/4, p01=P[1]+dt*P[2]+q*dt*dt*dt/2, p11=P[2]+q*dt*dt;
+    var R=acc*acc, S_=p00+R, inn=z[a]-p, r2=inn*inn/S_; m2+=r2/2;
+    if(r2>16){ R*=r2/9; S_=p00+R; }                 /* lonjakan: kurangi bobot, jangan dibuang */
+    var k0=p00/S_, k1=p01/S_; p+=k0*inn; v+=k1*inn; var n00=(1-k0)*p00, n01=(1-k0)*p01, n11=p11-k1*p01;
+    if(vz){ var Rv=Math.pow(0.5+0.25*spd,2), Sv=n11+Rv, iv=vz[a]-v, g0=n01/Sv, g1=n11/Sv; p+=g0*iv; v+=g1*iv; n00-=g0*n01; n01-=g0*n11; n11-=g1*n11; }
+    this.p[a]=p; this.v[a]=v; this.P[a]=[n00,n01,n11]; }
+  this.m=0.7*this.m+0.3*m2;
+  return this.out(acc); };
 /* ─── Lapisan peta ─── */
 function ensureGrp(){ var m=M(); if(!m||typeof L==='undefined') return false; if(!st.grp) st.grp=L.layerGroup();
   if(S.showOnMap||st.tracking||st.watchId!=null){ if(st.grp._map!==m){ try{ if(st.grp._map) st.grp._map.removeLayer(st.grp); }catch(e){} st.grp.addTo(m); } } else if(st.grp._map){ st.grp._map.removeLayer(st.grp); }
@@ -39333,8 +39393,9 @@ function drawTrack(t){ if(!ensureGrp()) return; var key=t.id, sg=trackSegs(t), c
     if(!t.active&&ll_.length>1){ if(!pl._svEnd) pl._svEnd=L.marker(a1,{icon:L.divIcon({className:'',html:'<div class="svm-end" style="background:#e5484d"></div>',iconSize:[14,14],iconAnchor:[7,7]}),interactive:false,keyboard:false}).addTo(st.grp); else pl._svEnd.setLatLng(a1); }
     else if(pl._svEnd){ st.grp.removeLayer(pl._svEnd); pl._svEnd=null; }
     var stp=trackStops(t); if(stp.length!==pl._nst){ pl._nst=stp.length; pl._stops.clearLayers(); stp.forEach(function(x){ var q=t.pts[x.i]; L.circleMarker([q[0],q[1]],{radius:6,color:'#fff',weight:2,fillColor:'#5b6470',fillOpacity:1}).bindTooltip('Berhenti '+fmtDur(x.dur)+' · '+fmtClock(x.t),{direction:'top'}).addTo(pl._stops); }); } }
+  if(!t.active&&pl.head){ st.grp.removeLayer(pl.head); pl.head=null; }
   updateArrows(t); }
-function undrawTrack(id){ var pl=st.trkLines[id]; if(!pl||!st.grp) return; [pl._svStart,pl._svEnd,pl.casing,pl.line,pl.gaps,pl._arr,pl._stops].forEach(function(l){ if(l) st.grp.removeLayer(l); }); delete st.trkLines[id]; }
+function undrawTrack(id){ var pl=st.trkLines[id]; if(!pl||!st.grp) return; [pl._svStart,pl._svEnd,pl.casing,pl.line,pl.gaps,pl.head,pl._arr,pl._stops].forEach(function(l){ if(l) st.grp.removeLayer(l); }); delete st.trkLines[id]; }
 function pinIcon(n,col){ return L.divIcon({className:'',html:'<div class="svm-pin" style="--c:'+col+'"><b>'+n+'</b></div>',iconSize:[30,30],iconAnchor:[8,30],popupAnchor:[7,-28]}); }
 function drawPoint(p,idx){ if(!ensureGrp()) return; var mk=st.ptMks[p.id], n=(idx!=null?idx:st.points.indexOf(p))+1;
   if(!mk){ mk=L.marker([p.lat,p.lng],{icon:pinIcon(n,'#e8590c'),title:p.name,riseOnHover:true}).addTo(st.grp); mk.bindPopup(function(){ return popHtml(p); },{maxWidth:260}); mk.on('popupopen',function(){ fillPopThumbs(p); }); st.ptMks[p.id]=mk; }
@@ -39353,6 +39414,7 @@ function updateMe(){ var c=st.cur, m=M(); if(!c||!m||!ensureGrp()||typeof L==='u
   else{ st.meMk.setLatLng(ll_); st.meCirc.setLatLng(ll_); st.meCirc.setRadius(Math.max(c.acc||10,1)); }
   var el=st.meMk.getElement&&st.meMk.getElement(); if(el){ var d=el.querySelector('.svm-me'); if(d){ d.classList.toggle('h',hasH); var u=d.querySelector('u'); if(u&&hasH) u.style.transform='rotate('+c.hdg+'deg)'; } } }
 SV.drawAll=redrawAll;
+SV.getTracks=function(){ return st.tracks; };
 
 /* ═══ GPS ═══ */
 function startWatch(){ if(st.watchId!=null) return true;
@@ -39377,15 +39439,16 @@ function onFix(pos){
   if(st.cur&&st.cur.acc<=30&&raw.acc>100&&raw.t-st.cur.t<20000) return; /* lompatan ke lokasi jaringan/Wi-Fi: abaikan */
   if(st.cur&&raw.t<=st.cur.t) return; /* duplikat / data basi */
   st.lastFixAt=Date.now(); st.err=null; st.raw=raw;
-  if(st.kf&&st.cur&&raw.t-st.cur.t>40000) st.kf=new KF(3);
-  var f=st.kf?st.kf.proc(raw.lat,raw.lng,raw.acc,raw.t,raw.spd):{lat:raw.lat,lng:raw.lng,acc:raw.acc};
-  st.cur={lat:f.lat,lng:f.lng,acc:raw.acc,alt:raw.alt,altAcc:raw.altAcc,spd:raw.spd,hdg:raw.hdg,t:raw.t,rawLat:raw.lat,rawLng:raw.lng};
+  if(st.kf&&st.cur&&raw.t-st.cur.t>40000) st.kf=new KF();
+  var f=st.kf?st.kf.proc(raw.lat,raw.lng,raw.acc,raw.t,raw.spd,raw.hdg):{lat:raw.lat,lng:raw.lng,acc:raw.acc,spd:null,hdg:null};
+  var hasS=(raw.spd!=null&&raw.spd>=0), hasH=(raw.hdg!=null&&!isNaN(raw.hdg));
+  st.cur={lat:f.lat,lng:f.lng,acc:raw.acc,alt:raw.alt,altAcc:raw.altAcc,spd:hasS?raw.spd:f.spd,hdg:hasH?raw.hdg:f.hdg,t:raw.t,rawLat:raw.lat,rawLng:raw.lng};
   updateMe();
   var m=M();
   if(m&&(!st.firstFix||(st.follow&&(st.tracking||panelOn())))){ var z=Math.max(m.getZoom(),st.firstFix?m.getZoom():18); if(!st.firstFix){ m.setView([st.cur.lat,st.cur.lng],Math.min(Math.max(z,17),21),{animate:true}); } else if(st.follow&&!m._svUserMoved){ m.panTo([st.cur.lat,st.cur.lng],{animate:true,duration:.4}); } }
   st.firstFix=true;
   if(st.avg) avgPush(raw);
-  if(st.tracking&&!st.paused) trackPush(raw,f);
+  if(st.tracking&&!st.paused){ trackPush(raw,f); drawHead(st.track); }
   refreshUI(); }
 /* ─── Rata-rata posisi (menaikkan akurasi titik) ─── */
 function avgStart(){ st.avg={s:[],t0:Date.now(),done:false}; if(st.raw&&Date.now()-st.raw.t<3000) avgPush(st.raw); }
@@ -39396,31 +39459,149 @@ function avgResult(){ var a=st.avg; if(!a||!a.s.length) return st.cur?{lat:st.cu
   var meanAcc=s.reduce(function(q,x){return q+x.acc;},0)/s.length, acc=Math.max(1,meanAcc/Math.sqrt(Math.min(s.length,4)));
   return {lat:m.lat,lng:m.lng,acc:acc,alt:m.alt,n:s.length,t:s[s.length-1].t}; }
 /* ─── Tracking ─── */
+/* Ujung jalur yang bergerak mengikuti posisi saat ini, supaya garis tumbuh realtime di antara titik rekam */
+function drawHead(t){ var pl=t&&st.trkLines[t.id], c=st.cur; if(!pl||!c||!t.pts.length||!st.grp) return;
+  var p=t.pts[t.pts.length-1], seg=[[p[0],p[1]],[c.lat,c.lng]];
+  if(hav(p[0],p[1],c.lat,c.lng)<0.6){ if(pl.head) pl.head.setLatLngs([]); return; }
+  if(!pl.head) pl.head=L.polyline(seg,{color:trkColor(t),weight:5,opacity:.85,lineJoin:'round',lineCap:'round',interactive:false}).addTo(st.grp); else pl.head.setLatLngs(seg); }
+function scheduleDraw(t){ if(st._dr) return; st._dr=setTimeout(function(){ st._dr=null; if(st.track===t) drawTrack(t); },400); }
 function trackPush(raw,f){ var t=st.track; if(!t) return;
   var p=t.pts[t.pts.length-1], lat=f.lat, lng=f.lng;
-  /* akurasi: normal ≤ batas; bila lama tak ada titik, terima sampai 2× batas supaya jalur tidak putus */
-  var okAcc=raw.acc<=S.maxAcc||(p&&raw.t-p[2]>15000&&raw.acc<=S.maxAcc*2)||(!p&&raw.acc<=S.maxAcc*2);
+  /* akurasi: terima bacaan ≤ batas; di permukiman padat bacaan buruk tetap dipakai bila hasil filter sudah stabil, supaya jalur tidak jarang */
+  var okAcc=raw.acc<=S.maxAcc||(f.acc<=S.maxAcc&&raw.acc<=S.maxAcc*3)||(!p&&raw.acc<=S.maxAcc*3)||(p&&raw.t-p[2]>12000&&raw.acc<=S.maxAcc*4);
   if(!okAcc){ st.skipped++; return; }
   var gapNow=!!(st.lastSeenT&&raw.t-st.lastSeenT>40000); st.lastSeenT=raw.t;
-  var flag=0, hdgOk=(raw.hdg!=null&&!isNaN(raw.hdg)&&raw.spd>0.8);
+  var flag=0, sp=0, hd=f.hdg;
   if(p){ var d=hav(p[0],p[1],lat,lng), dt=(raw.t-p[2])/1000; if(dt<=0) return;
-    var vEst=d/dt, sp=(raw.spd!=null&&raw.spd>=0)?raw.spd:vEst, moving=sp>0.8;
-    if(vEst>70&&dt<30){ st.skipped++; return; }
-    var thr=moving?Math.max(2,Math.min(S.minDist,f.acc*0.35)):Math.max(S.minDist,f.acc*0.6);
-    var turn=false; if(hdgOk&&st._hdg!=null){ var dh=Math.abs(((raw.hdg-st._hdg+540)%360)-180); turn=dh>20&&d>=1.5; }
-    var beat=moving&&dt>=5&&d>=1.2;
+    sp=(f.spd!=null)?f.spd:((raw.spd!=null&&raw.spd>=0)?raw.spd:d/dt);
+    if(d/dt>70&&dt<30){ st.skipped++; return; }
+    /* diam: pergeseran kecil saat nyaris tak bergerak adalah derau GPS, bukan jalur */
+    if(!gapNow&&sp<0.4&&d<Math.max(2.5,f.acc*0.6)) return;
+    var turn=false; if(hd!=null&&st._hdg!=null&&sp>0.7){ var dh=Math.abs(((hd-st._hdg+540)%360)-180); turn=dh>12&&d>=0.6; }
     if(gapNow&&d>15) flag=1;
-    if(!(d>=thr||turn||beat||flag)) return;
-    t.dist+=d; if(sp>t.maxSpd&&sp<70) t.maxSpd=sp; }
-  if(hdgOk) st._hdg=raw.hdg;
-  t.pts.push([+lat.toFixed(7),+lng.toFixed(7),raw.t,+raw.acc.toFixed(1),raw.alt!=null?+raw.alt.toFixed(1):null,raw.spd!=null?+raw.spd.toFixed(2):null,flag]);
-  drawTrack(t); if(t.pts.length%20===0||Date.now()-st.lastSave>20000) saveTrack(); }
-function saveTrack(){ st.lastSave=Date.now(); if(st.track) return dbPut('tracks',st.track); }
+    if(!(d>=S.minDist||turn||flag)) return;
+    if(!st._anc) st._anc=[p[0],p[1]]; var da=hav(st._anc[0],st._anc[1],lat,lng); if(da>=DIST_STEP||flag){ t.dist+=da; st._anc=[lat,lng]; }   /* jarak dihitung per langkah kecil agar goyangan GPS tidak ikut terhitung */
+    var sm=(raw.spd!=null&&raw.spd>=0)?raw.spd:sp; if(sm>t.maxSpd&&sm<70) t.maxSpd=sm; }
+  if(hd!=null&&sp>0.7) st._hdg=hd;
+  var ps=(raw.spd!=null&&raw.spd>=0)?raw.spd:(f.spd!=null?f.spd:null);
+  t.pts.push([+lat.toFixed(7),+lng.toFixed(7),raw.t,+raw.acc.toFixed(1),raw.alt!=null?+raw.alt.toFixed(1):null,ps!=null?+ps.toFixed(2):null,flag]);
+  scheduleDraw(t); if(t.pts.length%40===0||Date.now()-st.lastSave>15000) saveTrack(); }
+function saveTrack(){ st.lastSave=Date.now(); var t=st.track; if(!t) return; t.hb=Date.now(); t.paused=!!st.paused; t.pausedAt=st.paused?st.pausedAt:0; return dbPut('tracks',t); }
+/* Lanjutkan tracking yang masih aktif saat app dibuka ulang (mis. setelah sistem menutup app di latar belakang) */
+var RESUME_MS=6*3600*1000, DIST_STEP=2.5;
+function resumeTrack(t){
+  var go=function(){ var hb=t.hb||(t.pts.length?t.pts[t.pts.length-1][2]:t.start), away=Math.max(0,Date.now()-hb);
+    if(!t.paused) t.pausedMs=(t.pausedMs||0)+Math.max(0,away-3000);   /* waktu app tertutup tidak dihitung sebagai durasi */
+    trkColor(t); st._hdg=null; st._anc=null; st.lastSeenT=t.pts.length?t.pts[t.pts.length-1][2]:0; st.track=t; st.tracking=true; st.paused=!!t.paused; st.pausedAt=t.paused?(t.pausedAt||Date.now()):0; st.skipped=0; st.firstFix=false; st.follow=true;
+    if(!startWatch()){ return; } wake(true); startTick(); saveTrack(); drawTrack(t); refreshUI();
+    T('Tracking dilanjutkan otomatis. Bagian saat app tertutup ditandai putus-putus.','ok'); };
+  var ask=function(){ resumeAsk(t,go); };
+  if(navigator.permissions&&navigator.permissions.query){ navigator.permissions.query({name:'geolocation'}).then(function(r){ if(r.state==='granted') go(); else if(r.state==='denied') finishStale(t); else ask(); },function(){ ask(); }); } else ask(); }
+function finishStale(t){ t.active=false; t.interrupted=true; t.end=t.hb||(t.pts.length?t.pts[t.pts.length-1][2]:t.start); dbPut('tracks',t); T('Tracking sebelumnya terputus; data yang sudah terekam tetap tersimpan','warn'); }
+function resumeAsk(t,go){ var b=$('#sv-resume'); if(b) b.remove(); b=document.createElement('div'); b.id='sv-resume'; b.setAttribute('role','alertdialog'); b.setAttribute('aria-label','Lanjutkan tracking');
+  b.innerHTML='<span>Tracking "'+esc(t.name)+'" masih tercatat aktif. Lanjutkan merekam?</span><div><button type="button" class="sv-btn p" data-r="go">Lanjutkan</button><button type="button" class="sv-btn" data-r="end">Selesaikan</button></div>';
+  b.addEventListener('click',function(e){ var x=e.target.closest('[data-r]'); if(!x) return; b.remove(); if(x.dataset.r==='go') go(); else{ finishStale(t); renderBody(true); } });
+  document.body.appendChild(b); var f=b.querySelector('[data-r=go]'); if(f) f.focus(); }
+/* ─── EXIF: lokasi GPS dan waktu ditulis ke JPEG agar galeri HP bisa menampilkannya di peta ─── */
+function mkExif(o){
+  function le32(a,x){ a.push(x&255,(x>>>8)&255,(x>>>16)&255,(x>>>24)&255); }
+  function pre(e){ var b=[],v=e.v;
+    if(e.y===2){ v=String(v); for(var i=0;i<v.length;i++) b.push(v.charCodeAt(i)&127); b.push(0); e.n=b.length; }
+    else if(e.y===1){ b=v.slice(); e.n=b.length; }
+    else if(e.y===3){ v.forEach(function(x){ b.push(x&255,(x>>8)&255); }); e.n=v.length; }
+    else if(e.y===4){ v.forEach(function(x){ le32(b,x); }); e.n=v.length; }
+    else{ v.forEach(function(r){ le32(b,Math.round(r[0])); le32(b,Math.round(r[1])); }); e.n=v.length; }
+    e.b=b; return e; }
+  function dmsR(x){ x=Math.abs(x); var d=Math.floor(x), m=Math.floor((x-d)*60), s=((x-d)*60-m)*60; return [[d,1],[m,1],[Math.round(s*1e6),1e6]]; }
+  var d=new Date(o.t), p2=pad, tz=-d.getTimezoneOffset(), tzs=(tz<0?'-':'+')+p2(Math.floor(Math.abs(tz)/60))+':'+p2(Math.abs(tz)%60);
+  var dt=d.getFullYear()+':'+p2(d.getMonth()+1)+':'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds());
+  var ifd0=[{t:0x0112,y:3,v:[1]},{t:0x0131,y:2,v:'SandGIS'},{t:0x0132,y:2,v:dt},{t:0x8769,y:4,v:[0]},{t:0x8825,y:4,v:[0]}];
+  var exif=[{t:0x9003,y:2,v:dt},{t:0x9004,y:2,v:dt},{t:0x9011,y:2,v:tzs},{t:0xA002,y:4,v:[o.w||0]},{t:0xA003,y:4,v:[o.h||0]}];
+  var gps=[{t:0,y:1,v:[2,3,0,0]},{t:1,y:2,v:o.lat>=0?'N':'S'},{t:2,y:5,v:dmsR(o.lat)},{t:3,y:2,v:o.lng>=0?'E':'W'},{t:4,y:5,v:dmsR(o.lng)},{t:7,y:5,v:[[d.getUTCHours(),1],[d.getUTCMinutes(),1],[d.getUTCSeconds(),1]]},{t:0x12,y:2,v:'WGS-84'},
+    {t:0x1D,y:2,v:d.getUTCFullYear()+':'+p2(d.getUTCMonth()+1)+':'+p2(d.getUTCDate())}];
+  if(o.alt!=null&&isFinite(o.alt)){ gps.push({t:5,y:1,v:[o.alt<0?1:0]},{t:6,y:5,v:[[Math.abs(o.alt)*100,100]]}); }
+  if(o.acc!=null&&isFinite(o.acc)) gps.push({t:0x1F,y:5,v:[[o.acc*100,100]]});
+  [ifd0,exif,gps].forEach(function(a){ a.forEach(pre); a.sort(function(x,y){ return x.t-y.t; }); });
+  function sz(a){ return 2+a.length*12+4; }
+  var offE=8+sz(ifd0), offG=offE+sz(exif), offD=offG+sz(gps), data=[];
+  ifd0.forEach(function(e){ if(e.t===0x8769){ e.b=[]; le32(e.b,offE); } if(e.t===0x8825){ e.b=[]; le32(e.b,offG); } });
+  function wr(es){ var out=[es.length&255,es.length>>8];
+    es.forEach(function(e){ out.push(e.t&255,e.t>>8,e.y&255,e.y>>8); le32(out,e.n);
+      if(e.b.length<=4){ var c=e.b.slice(); while(c.length<4) c.push(0); out=out.concat(c); }
+      else{ le32(out,offD+data.length); data=data.concat(e.b); if(data.length%2) data.push(0); } });
+    le32(out,0); return out; }
+  var tiff=[73,73,42,0,8,0,0,0].concat(wr(ifd0),wr(exif),wr(gps),data), seg=[69,120,105,102,0,0].concat(tiff), n=seg.length+2;
+  return new Uint8Array([0xFF,0xE1,n>>8,n&255].concat(seg)); }
+function withExif(blob,o){ return blob.arrayBuffer().then(function(ab){ var u=new Uint8Array(ab); if(u[0]!==0xFF||u[1]!==0xD8) return blob;
+    var pos=2; if(u[2]===0xFF&&u[3]===0xE0) pos=4+((u[4]<<8)|u[5]);
+    var ex=mkExif(o); return new Blob([u.subarray(0,pos),ex,u.subarray(pos)],{type:'image/jpeg'}); }).catch(function(){ return blob; }); }
+
+/* ─── Simpan ke galeri HP: unduhan Chrome masuk ke album "Download" ─── */
+function dlKeep(blob,name){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.style.display='none'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },60000); }
+function stampName(t){ var d=new Date(t); return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds()); }
+function extOf(f){ var m=/\/([a-z0-9]+)/i.exec(f.type||''); var e=m?m[1].toLowerCase():'jpg'; return e==='jpeg'?'jpg':e; }
+function galleryRun(gq,p){ if(S.gallery==='off'||!gq.length) return; var items=[];
+  gq.forEach(function(g,idx){ var base='SandGIS_'+safeName(p.name)+'_'+stampName(g.f.t)+(gq.length>1?'-'+(idx+1):'');
+    if(S.gallery==='both'&&g.f.src==='camera') items.push({blob:g.f.file,name:base+'_asli.'+extOf(g.f.file)});
+    items.push({blob:g.blob,name:base+'_geotag.jpg'}); });
+  var n=0, first=!localStorage.getItem('sv_gal_hint');
+  T('Menyimpan '+items.length+' file foto ke galeri'+(first?'. Bila Chrome menanyakan izin unduh beberapa file, pilih Izinkan.':'')+'','ok'); try{ localStorage.setItem('sv_gal_hint','1'); }catch(e){}
+  items.reduce(function(pr,it){ return pr.then(function(){ dlKeep(it.blob,it.name); n++; return new Promise(function(r){ setTimeout(r,550); }); }); },Promise.resolve())
+    .then(function(){ T('Foto tersimpan di galeri (album Download): '+n+' file','ok'); }).catch(function(e){ T('Gagal menyimpan ke galeri: '+(e&&e.message||e),'err'); }); }
+
+/* ─── Draf Tandai Titik: foto dan isian tetap ada bila app ditutup sistem saat mengambil foto ─── */
+var DRAFT='sv_draft';
+function draftSave(){ var md=st.modal; if(!md||md.mode!=='new') return; var n=$('#sv-name'), o=$('#sv-note'); if(n) md.name=n.value; if(o) md.note=o.value;
+  try{ localStorage.setItem(DRAFT,JSON.stringify({at:Date.now(),name:md.name||'',note:md.note||'',files:md.files.map(function(f){ return {id:f.did,t:f.t,src:f.src}; })})); }catch(e){} }
+function draftPutPhoto(did,blob){ dbPut('photos',{id:'dr_'+did,blob:blob}); }
+function draftDelPhoto(did){ if(did) dbDel('photos','dr_'+did); }
+function draftClear(){ var d=null; try{ d=JSON.parse(localStorage.getItem(DRAFT)||'null'); localStorage.removeItem(DRAFT); }catch(e){} if(d&&d.files) d.files.forEach(function(f){ draftDelPhoto(f.id); }); }
+function draftRestore(){ var d=null; try{ d=JSON.parse(localStorage.getItem(DRAFT)||'null'); }catch(e){}
+  if(!d||st.modal) return; if(Date.now()-d.at>RESUME_MS){ draftClear(); return; }
+  Promise.all((d.files||[]).map(function(f){ return getPhoto('dr_'+f.id).then(function(b){ return b?{b:b,f:f}:null; }); })).then(function(rs){ rs=rs.filter(Boolean);
+    if(!rs.length&&!d.note&&(!d.name||/^Titik \d+$/.test(d.name))){ draftClear(); return; }
+    if(st.modal||!startWatch()) return; st.modal={mode:'new',files:[],busy:false,name:d.name,note:d.note}; avgStart();
+    rs.forEach(function(x){ var file=new File([x.b],'draf_'+x.f.id+'.jpg',{type:x.b.type||'image/jpeg',lastModified:x.f.t}); st.modal.files.push({file:file,t:x.f.t,url:URL.createObjectURL(file),src:x.f.src,did:x.f.id}); });
+    renderModal(); T('Draf Tandai Titik dipulihkan'+(rs.length?' ('+rs.length+' foto)':''),'ok'); }); }
+
+/* ─── Kamera dalam app: tracking dan GPS tetap jalan karena halaman tidak berpindah ke app lain ─── */
+function camOK(){ return !!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&window.isSecureContext!==false; }
+var CAMI={x:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  flip:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 00-14-5.3L4 9M4 4v5h5"/><path d="M4 12a8 8 0 0014 5.3L20 15M20 20v-5h-5"/></svg>'};
+function openCam(){ var md=st.modal; if(!md||$('#sv-cam')) return; keepModalInputs();
+  var ov=document.createElement('div'); ov.id='sv-cam'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label','Kamera');
+  ov.innerHTML='<video playsinline muted autoplay></video><div class="cm-msg" id="cm-msg" role="status">Menyalakan kamera...</div>'
+   +'<div class="cm-top"><button type="button" class="cm-b" data-c="x" aria-label="Tutup kamera">'+CAMI.x+'</button><span class="cm-n" id="cm-n" aria-live="polite"></span><button type="button" class="cm-b" data-c="flip" aria-label="Ganti kamera depan atau belakang">'+CAMI.flip+'</button></div>'
+   +'<div class="cm-bot"><button type="button" class="cm-t" data-c="phone">Kamera HP</button><button type="button" class="cm-shot" data-c="shot" aria-label="Ambil foto" disabled></button><button type="button" class="cm-t" data-c="ok">Selesai</button></div><div class="cm-flash"></div>';
+  document.body.appendChild(ov);
+  var vid=ov.querySelector('video'), msg=ov.querySelector('#cm-msg'), shot=ov.querySelector('.cm-shot'), stream=null, facing='environment', shots=0, closed=false;
+  function note(){ ov.querySelector('#cm-n').textContent=shots?shots+' foto':''; }
+  function stop(){ if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream=null; } }
+  function fail(e){ var n=e&&e.name, tx=n==='NotAllowedError'||n==='SecurityError'?'Izin kamera ditolak. Aktifkan izin Kamera untuk situs ini di pengaturan browser, atau pakai kamera bawaan HP.':n==='NotFoundError'||n==='OverconstrainedError'?'Kamera tidak ditemukan di perangkat ini. Pakai kamera bawaan HP.':'Kamera tidak bisa dinyalakan'+(e&&e.message?' ('+e.message+')':'')+'. Pakai kamera bawaan HP.';
+    msg.textContent=tx; msg.classList.add('err'); msg.hidden=false; shot.disabled=true; }
+  function start(){ stop(); msg.hidden=false; msg.classList.remove('err'); msg.textContent='Menyalakan kamera...'; shot.disabled=true;
+    navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:4096},height:{ideal:3072}}}).then(function(s){
+      if(closed){ s.getTracks().forEach(function(t){ t.stop(); }); return; } stream=s; vid.srcObject=s; return vid.play().catch(function(){}).then(function(){ msg.hidden=true; shot.disabled=false; shot.focus(); }); }).catch(fail); }
+  function add(blob){ var t=Date.now(), f=new File([blob],'cam_'+t+'.jpg',{type:blob.type||'image/jpeg',lastModified:t}); var did=uid('d');
+    md.files.push({file:f,t:t,url:URL.createObjectURL(f),src:'camera',did:did}); draftPutPhoto(did,f); draftSave(); shots++; note(); }
+  function snap(){ if(!stream||shot.disabled) return; shot.disabled=true; var fl=ov.querySelector('.cm-flash'); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on'); try{ navigator.vibrate&&navigator.vibrate(25); }catch(e){}
+    var trk=stream.getVideoTracks()[0], viaCanvas=function(){ var w=vid.videoWidth, h=vid.videoHeight; if(!w||!h) return Promise.reject(new Error('Gambar kamera belum siap')); var cv=document.createElement('canvas'); cv.width=w; cv.height=h; cv.getContext('2d').drawImage(vid,0,0,w,h);
+      return new Promise(function(res,rej){ cv.toBlob(function(b){ b?res(b):rej(new Error('Gagal membuat foto')); },'image/jpeg',0.95); }); };
+    var p=(window.ImageCapture&&trk)?new ImageCapture(trk).takePhoto().catch(viaCanvas):viaCanvas();
+    p.then(add).catch(function(e){ T('Gagal mengambil foto: '+(e&&e.message||e),'err'); }).then(function(){ shot.disabled=!stream; }); }
+  function close(keep){ if(closed) return; closed=true; stop(); document.removeEventListener('keydown',key,true); document.removeEventListener('visibilitychange',vis); ov.remove(); if(st.modal){ renderModal(); draftSave(); } if(keep) keep(); }
+  function key(e){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); return; }
+    if(e.key==='Tab'){ var b=[].filter.call(ov.querySelectorAll('button'),function(x){ return !x.disabled; }); if(!b.length) return; var i=b.indexOf(document.activeElement); e.preventDefault(); b[(i+(e.shiftKey?-1:1)+b.length)%b.length].focus(); } }
+  function vis(){ if(document.visibilityState==='visible'&&!closed&&!stream) start(); else if(document.visibilityState==='hidden') stop(); }
+  ov.addEventListener('click',function(e){ var b=e.target.closest('[data-c]'); if(!b) return; var c=b.dataset.c;
+    if(c==='shot') snap(); else if(c==='x'||c==='ok') close(); else if(c==='flip'){ facing=facing==='environment'?'user':'environment'; start(); }
+    else if(c==='phone') close(function(){ addPhotoNative('cam'); }); });
+  document.addEventListener('keydown',key,true); document.addEventListener('visibilitychange',vis); note(); start(); }
 function trackElapsed(t){ t=t||st.track; if(!t) return 0; var end=t.active?(st.paused?st.pausedAt:Date.now()):t.end; return Math.max(0,end-t.start-(t.pausedMs||0)); }
 SV.startTrack=function(){ if(st.tracking){ SV.openPanel('pos'); return; }
   if(!startWatch()) return; var d=new Date();
   var t={id:uid('tr'),name:'Perjalanan '+pad(d.getDate())+' '+MON[d.getMonth()]+' '+pad(d.getHours())+':'+pad(d.getMinutes()),start:Date.now(),end:null,pts:[],dist:0,maxSpd:0,pausedMs:0,active:true};
-  trkColor(t); st._hdg=null; st.lastSeenT=0; st.track=t; st.tracks.push(t); st.tracking=true; st.paused=false; st.skipped=0; st.follow=true; st.firstFix=false;
+  trkColor(t); st._hdg=null; st._anc=null; st.lastSeenT=0; st.track=t; st.tracks.push(t); st.tracking=true; st.paused=false; st.skipped=0; st.follow=true; st.firstFix=false;
   if(st.cur) trackPush(st.cur,st.cur);
   saveTrack(); drawTrack(t); wake(true); startTick(); T('▶ Tracking dimulai','ok'); SV.openPanel('pos'); refreshUI(); };
 SV.pauseTrack=function(){ if(!st.tracking) return; if(!st.paused){ st.paused=true; st.pausedAt=Date.now(); T('⏸ Tracking dijeda'); } else { st.track.pausedMs=(st.track.pausedMs||0)+(Date.now()-st.pausedAt); st.paused=false; T('▶ Tracking dilanjutkan','ok'); } saveTrack(); refreshUI(); };
@@ -39435,7 +39616,7 @@ function wake(on){ if(!S.keepAwake&&on) return; try{ if(on){ if(navigator.wakeLo
 document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible'){ if(st.tracking) wake(true); if(st.watchId!=null) restartWatch(); refreshUI(); } else if(st.tracking) saveTrack(); });
 window.addEventListener('pagehide',function(){ if(st.tracking) saveTrack(); });
 /* Pengatur waktu UI */
-function startTick(){ if(st.tick) return; st.tick=setInterval(function(){ refreshUI(true); },1000); }
+function startTick(){ if(st.tick) return; st.tick=setInterval(function(){ refreshUI(true); if(st.tracking&&Date.now()-st.lastSave>10000) saveTrack(); },1000); }
 function stopTick(){ clearInterval(st.tick); st.tick=null; }
 function stopTickIfIdle(){ if(!st.tracking&&st.watchId==null&&!panelOn()) stopTick(); }
 
@@ -39519,7 +39700,7 @@ function stampPhoto(file,info){
       g.save(); g.shadowColor='rgba(0,0,0,.3)'; g.shadowBlur=s*0.012; g.fillStyle='#fff'; rrect(g,mx,my,msz,msz,rad); g.fill(); g.restore();
       g.save(); rrect(g,mx,my,msz,msz,rad); g.clip(); g.drawImage(mm.cv,mx,my,msz,msz); g.restore();
       g.lineWidth=Math.max(1.5,s*0.003); g.strokeStyle='rgba(255,255,255,.95)'; rrect(g,mx,my,msz,msz,rad); g.stroke();
-      return new Promise(function(res,rej){ cv.toBlob(function(b){ if(!b) return rej(new Error('Gagal membuat foto')); var th=document.createElement('canvas'),k=160/Math.max(W,H); th.width=Math.round(W*k); th.height=Math.round(H*k); th.getContext('2d').drawImage(cv,0,0,th.width,th.height); res({blob:b,w:W,h:H,thumb:th.toDataURL('image/jpeg',.7),mapOk:mm.ok}); },'image/jpeg',0.9); }); }); }); }
+      return new Promise(function(res,rej){ cv.toBlob(function(b){ if(!b) return rej(new Error('Gagal membuat foto')); var th=document.createElement('canvas'),k=160/Math.max(W,H); th.width=Math.round(W*k); th.height=Math.round(H*k); th.getContext('2d').drawImage(cv,0,0,th.width,th.height); withExif(b,{lat:info.lat,lng:info.lng,alt:info.alt,acc:info.acc,t:info.t,w:W,h:H}).then(function(b2){ res({blob:b2,w:W,h:H,thumb:th.toDataURL('image/jpeg',.7),mapOk:mm.ok}); }); },'image/jpeg',0.9); }); }); }); }
 function pickFiles(kind,cb){ var inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; if(kind==='cam') inp.setAttribute('capture','environment'); else inp.multiple=true; inp.style.display='none'; document.body.appendChild(inp);
   inp.addEventListener('change',function(){ var fs=[].slice.call(inp.files||[]); inp.remove(); if(fs.length) cb(fs); }); inp.addEventListener('cancel',function(){ inp.remove(); }); inp.click(); }
 function readPhotoTime(file){ return file.slice(0,262144).arrayBuffer().then(function(b){ return exifDate(b)||file.lastModified||Date.now(); }).catch(function(){ return file.lastModified||Date.now(); }); }
@@ -39527,9 +39708,9 @@ function proc(msg){ var el=$('#sv-proc'); if(!el){ el=document.createElement('di
 
 /* ═══ TANDAI TITIK (modal) ═══ */
 function nextName(){ var n=st.points.length+1; return 'Titik '+n; }
-function modalEl(){ var m=$('#sv-modal'); if(!m){ m=document.createElement('div'); m.id='sv-modal'; document.body.appendChild(m); m.addEventListener('click',function(e){ if(e.target===m&&!st.modal.busy) SV.cancelModal(); }); } return m; }
+function modalEl(){ var m=$('#sv-modal'); if(!m){ m=document.createElement('div'); m.id='sv-modal'; document.body.appendChild(m); m.addEventListener('click',function(e){ if(e.target===m&&!st.modal.busy) SV.cancelModal(); }); m.addEventListener('input',function(){ clearTimeout(st._dt); st._dt=setTimeout(draftSave,500); }); } return m; }
 SV.markPoint=function(opt){ opt=opt||{}; if(st.modal) return; if(!startWatch()) return;
-  st.modal={mode:'new',files:[],busy:false,photo:opt.photo}; avgStart(); if(!st.tracking){ st.follow=true; }
+  draftClear(); st.modal={mode:'new',files:[],busy:false,photo:opt.photo}; avgStart(); if(!st.tracking){ st.follow=true; }
   renderModal(); if(opt.photo) SV.addPhoto(opt.photo); };
 SV.editPoint=function(id){ if(st.modal) return; var p=st.points.filter(function(x){return x.id===id;})[0]; if(!p) return; var m=M(); if(m) m.closePopup();
   st.modal={mode:'edit',pt:p,files:[],busy:false,keep:(p.photos||[]).slice()}; renderModal(); };
@@ -39552,11 +39733,13 @@ function renderModal(){ var md=st.modal, el=modalEl(); if(!md){ el.classList.rem
 function fmtAcc(a){ return a==null?'?':(a<10?a.toFixed(1):Math.round(a)); }
 function keepModalInputs(){ var n=$('#sv-name'),o=$('#sv-note'); if(n) st.modal.name=n.value; if(o) st.modal.note=o.value; }
 function bindModal(){ var el=modalEl(); el.querySelector('.box').addEventListener('click',function(e){ var b=e.target.closest('[data-act],[data-rmf],[data-rmk]'); if(!b||st.modal.busy) return; var md=st.modal;
-  if(b.dataset.rmf!=null){ keepModalInputs(); var f=md.files.splice(+b.dataset.rmf,1)[0]; if(f) URL.revokeObjectURL(f.url); renderModal(); return; }
+  if(b.dataset.rmf!=null){ keepModalInputs(); var f=md.files.splice(+b.dataset.rmf,1)[0]; if(f){ URL.revokeObjectURL(f.url); draftDelPhoto(f.did); } renderModal(); draftSave(); return; }
   if(b.dataset.rmk!=null){ keepModalInputs(); md.keep.splice(+b.dataset.rmk,1); renderModal(); return; }
   var a=b.dataset.act; if(a==='x') SV.cancelModal(); else if(a==='save') SV.saveModal(); else if(a==='reavg'){ keepModalInputs(); avgStart(); renderModal(); }
   else if(a==='cam'||a==='gal') SV.addPhoto(a); }); }
-SV.addPhoto=function(kind){ if(!st.modal) return; pickFiles(kind==='cam'?'cam':'gal',function(fs){ if(!st.modal) return; keepModalInputs(); Promise.all(fs.map(function(f){ return readPhotoTime(f).then(function(t){ st.modal.files.push({file:f,t:t,url:URL.createObjectURL(f),src:kind==='cam'?'camera':'galeri'}); }); })).then(renderModal); }); };
+function addFiles(fs,src){ if(!st.modal) return Promise.resolve(); keepModalInputs(); return Promise.all(fs.map(function(f){ return readPhotoTime(f).then(function(t){ var did=uid('d'); st.modal.files.push({file:f,t:t,url:URL.createObjectURL(f),src:src,did:did}); draftPutPhoto(did,f); }); })).then(function(){ renderModal(); draftSave(); }); }
+function addPhotoNative(kind){ if(!st.modal) return; pickFiles(kind==='cam'?'cam':'gal',function(fs){ addFiles(fs,kind==='cam'?'camera':'galeri'); }); }
+SV.addPhoto=function(kind){ if(!st.modal) return; if(kind==='cam'&&S.camera!=='phone'&&camOK()) openCam(); else addPhotoNative(kind); };
 function updateModalLive(){ var md=st.modal; if(!md||md.mode==='edit') return; var p=modalPos(), a=st.avg, q=qual(p&&p.acc);
   var mq=$('#sv-mq'), mc=$('#sv-mc'), mdd=$('#sv-md'), bar=$('#sv-avgbar'), tx=$('#sv-avgtxt'), sv=$('#sv-save');
   if(mq){ mq.className='sv-badge '+q.c; mq.textContent=p?'±'+fmtAcc(p.acc)+' m · '+q.l:q.l; }
@@ -39564,21 +39747,21 @@ function updateModalLive(){ var md=st.modal; if(!md||md.mode==='edit') return; v
   if(bar&&a) bar.style.width=Math.min(100,a.s.length/S.avgN*100)+'%';
   if(tx) tx.textContent=!a?'':(a.done?'✓ Posisi terkunci dari '+(p?p.n:0)+' sampel (rata-rata berbobot akurasi)':'Mengunci posisi… '+a.s.length+'/'+S.avgN+' sampel'+(st.err?', '+st.err:''));
   if(sv) sv.disabled=!p||md.busy; }
-SV.cancelModal=function(){ var md=st.modal; if(!md) return; if(md.pt) delete md.pt._all; md.files.forEach(function(f){ URL.revokeObjectURL(f.url); }); st.modal=null; st.avg=null; renderModal(); if(!st.tracking&&!panelOn()) stopWatch(); refreshUI(); };
+SV.cancelModal=function(){ var md=st.modal; if(!md) return; if(md.mode==='new') draftClear(); if(md.pt) delete md.pt._all; md.files.forEach(function(f){ URL.revokeObjectURL(f.url); }); st.modal=null; st.avg=null; renderModal(); if(!st.tracking&&!panelOn()) stopWatch(); refreshUI(); };
 SV.saveModal=function(){ var md=st.modal; if(!md||md.busy) return; keepModalInputs(); var pos=modalPos(); if(!pos){ T('Belum ada posisi GPS','err'); return; }
   md.busy=true; var sv=$('#sv-save'); if(sv) sv.disabled=true;
   var name=(md.name||'').trim()||(md.mode==='edit'?md.pt.name:nextName()), note=(md.note||'').trim(), edit=md.mode==='edit', p=edit?md.pt:{id:uid('pt'),t:pos.t||Date.now(),photos:[]};
   p.name=name; p.note=note; p.lat=+pos.lat.toFixed(7); p.lng=+pos.lng.toFixed(7); p.acc=pos.acc; p.alt=pos.alt!=null?+(+pos.alt).toFixed(1):null; p.n=pos.n||1;
   if(!edit){ p.t=Date.now(); if(st.track) p.trackId=st.track.id; else{ var tr=st.tracks.filter(function(t){return t.active;})[0]; if(tr) p.trackId=tr.id; } }
   if(edit) p.photos=md.keep.slice();
-  var files=md.files, i=0, info={lat:p.lat,lng:p.lng,acc:p.acc,alt:p.alt,n:p.n,name:p.name,custom:!/^Titik \d+$/.test(p.name)};
+  var files=md.files, i=0, gq=[], info={lat:p.lat,lng:p.lng,acc:p.acc,alt:p.alt,n:p.n,name:p.name,custom:!/^Titik \d+$/.test(p.name)};
   var addrP=(files.length&&!p.addr)?(proc('Mengambil alamat…'),getAddr(p.lat,p.lng).then(function(a){ if(a) p.addr=a; })):Promise.resolve();
   function next(){ if(i>=files.length) return Promise.resolve(); var f=files[i++]; proc('Memproses foto '+i+'/'+files.length+'…');
-    return stampPhoto(f.file,{lat:info.lat,lng:info.lng,acc:info.acc,alt:info.alt,n:info.n,name:info.name,custom:info.custom,addr:p.addr||null,t:f.t}).then(function(r){ var id=uid('ph'); return putPhoto(id,r.blob).then(function(){ p.photos.push({id:id,t:f.t,w:r.w,h:r.h,thumb:r.thumb,src:f.src,size:r.blob.size}); if(!r.mapOk) T('Peta mini offline, foto diberi stempel tanpa tile peta','warn'); }); }).then(next); }
+    return stampPhoto(f.file,{lat:info.lat,lng:info.lng,acc:info.acc,alt:info.alt,n:info.n,name:info.name,custom:info.custom,addr:p.addr||null,t:f.t}).then(function(r){ var id=uid('ph'); gq.push({f:f,blob:r.blob}); return putPhoto(id,r.blob).then(function(){ p.photos.push({id:id,t:f.t,w:r.w,h:r.h,thumb:r.thumb,src:f.src,size:r.blob.size}); if(!r.mapOk) T('Peta mini offline, foto diberi stempel tanpa tile peta','warn'); }); }).then(next); }
   var allOld=(edit&&md.pt._all)||[]; if(edit) delete md.pt._all;
   addrP.then(next).then(function(){ return dbPut('points',p); }).then(function(){
     if(!edit){ st.points.push(p); } else { /* hapus foto yang dibuang */ var keepIds={}; p.photos.forEach(function(f){ keepIds[f.id]=1; }); allOld.forEach(function(f){ if(!keepIds[f.id]){ dbDel('photos',f.id); delete memPhotos[f.id]; } }); }
-    drawPoint(p,st.points.indexOf(p)); files.forEach(function(f){ URL.revokeObjectURL(f.url); }); proc(false); st.modal=null; st.avg=null; renderModal();
+    drawPoint(p,st.points.indexOf(p)); files.forEach(function(f){ URL.revokeObjectURL(f.url); }); proc(false); st.modal=null; st.avg=null; renderModal(); if(!edit) draftClear(); else files.forEach(function(f){ draftDelPhoto(f.did); }); galleryRun(gq,p);
     T('📍 '+p.name+(edit?' diperbarui':' disimpan')+(files.length?' · '+files.length+' foto':''),'ok'); if(!st.tracking&&!panelOn()) stopWatch(); refreshUI();
   }).catch(function(e){ proc(false); md.busy=false; if(sv) sv.disabled=false; T('⚠ Gagal menyimpan: '+(e&&e.message||e),'err'); }); };
 SV.delPoint=function(id){ var p=st.points.filter(function(x){return x.id===id;})[0]; if(!p) return; if(!confirm('Hapus titik "'+p.name+'"'+((p.photos||[]).length?' beserta '+p.photos.length+' foto':'')+'?')) return;
@@ -39672,9 +39855,9 @@ function tlHtml(){ var items=[]; st.tracks.forEach(function(t){ items.push({k:'t
   return h; }
 function setHtml(){ return '<div class="sv-h" style="margin-top:0">Akurasi</div>'
   +'<label class="sv-field"><span>Abaikan titik track bila akurasi lebih buruk dari (m)</span><input type="number" min="5" max="200" data-s="maxAcc" value="'+S.maxAcc+'"></label>'
-  +'<label class="sv-field"><span>Jarak minimum antar titik track (m)</span><input type="number" min="1" max="100" data-s="minDist" value="'+S.minDist+'"></label>'
+  +'<label class="sv-field"><span>Jarak minimum antar titik rekam (m), makin kecil makin rapat</span><input type="number" min="1" max="100" data-s="minDist" value="'+S.minDist+'"></label>'
   +'<label class="sv-field"><span>Sampel perataan posisi saat Tandai Titik</span><input type="number" min="1" max="60" data-s="avgN" value="'+S.avgN+'"></label>'
-  +'<label class="sv-chk"><input type="checkbox" data-s="kalman" '+(S.kalman?'checked':'')+'> Haluskan posisi (filter Kalman)</label>'
+  +'<label class="sv-chk"><input type="checkbox" data-s="kalman" '+(S.kalman?'checked':'')+'> Haluskan posisi (filter gerak)</label>'
   +'<label class="sv-chk"><input type="checkbox" data-s="keepAwake" '+(S.keepAwake?'checked':'')+'> Jaga layar tetap menyala saat tracking</label>'
   +'<label class="sv-chk"><input type="checkbox" data-s="showOnMap" '+(S.showOnMap?'checked':'')+'> Tampilkan data survey di peta</label>'
   +'<label class="sv-chk"><input type="checkbox" data-s="autoLayer" '+(S.autoLayer?'checked':'')+'> Otomatis jadikan layer garis saat Selesai Tracking</label>'
@@ -39682,6 +39865,9 @@ function setHtml(){ return '<div class="sv-h" style="margin-top:0">Akurasi</div>
   +'<div class="sv-h">Foto</div>'
   +'<label class="sv-field"><span>Peta mini pada stempel foto</span><select data-s="stampMap"><option value="osm"'+(S.stampMap==='osm'?' selected':'')+'>Peta jalan</option><option value="sat"'+(S.stampMap==='sat'?' selected':'')+'>Satelit</option></select></label>'
   +'<label class="sv-field"><span>Ukuran maks. foto (px sisi terpanjang)</span><select data-s="photoMax">'+[1280,1600,2048,3000].map(function(v){return '<option'+(S.photoMax===v?' selected':'')+'>'+v+'</option>';}).join('')+'</select></label>'
+  +'<label class="sv-field"><span>Kamera untuk foto titik</span><select data-s="camera"><option value="app"'+(S.camera!=='phone'?' selected':'')+'>Kamera dalam app (GPS dan tracking tetap jalan)</option><option value="phone"'+(S.camera==='phone'?' selected':'')+'>Kamera bawaan HP</option></select></label>'
+  +'<label class="sv-field"><span>Simpan ke galeri HP saat Simpan titik</span><select data-s="gallery"><option value="both"'+(S.gallery==='both'?' selected':'')+'>Asli + geotag</option><option value="geotag"'+(S.gallery==='geotag'?' selected':'')+'>Hanya geotag</option><option value="off"'+(S.gallery==='off'?' selected':'')+'>Jangan simpan</option></select></label>'
+  +'<div class="sv-sub" style="margin-bottom:8px;line-height:1.5">Di browser, file masuk ke album <b>Download</b> pada galeri HP. Folder tujuan tidak bisa diubah dari web.</div>'
   +'<div class="sv-h">Data &amp; ekspor</div><div class="sv-sub" style="margin-bottom:8px">Data mentah survey tersimpan otomatis di perangkat ini. Jalur yang dijadikan <b>layer garis</b> ikut tersimpan di file .sandgis dan bisa dipakai di Layout / ekspor SHP. Titik dikirim lewat tab Titik.</div>'
   +'<div class="sv-row"><button class="sv-btn sm" data-a="tolayerall" title="Semua perjalanan selesai → layer garis di panel Layer">⇢ Semua jalur jadi layer garis</button></div>'
   +'<div class="sv-row"><button class="sv-btn sm" data-a="zip">ZIP (+foto)</button><button class="sv-btn sm" data-a="geojson">GeoJSON</button></div><div class="sv-row"><button class="sv-btn sm" data-a="gpx">GPX</button><button class="sv-btn sm" data-a="csv">CSV titik</button></div>'
@@ -39787,8 +39973,11 @@ function installRibbon(){ var tabs=$('#rg-tabs'), setting=tabs&&tabs.querySelect
 /* ═══ INISIALISASI ═══ */
 function loadAll(){ return dbOpen().then(function(d){ DB=d; return Promise.all([dbAll('tracks'),dbAll('points')]); }).catch(function(e){ console.warn('[Survey] IndexedDB tidak tersedia, data hanya di memori',e); T('⚠ Penyimpanan lokal tidak tersedia; data survey hilang saat halaman ditutup','warn'); return [[],[]]; })
   .then(function(r){ st.tracks=(r[0]||[]).sort(function(a,b){return a.start-b.start;}); st.points=(r[1]||[]).sort(function(a,b){return a.t-b.t;});
-    var fixed=0; st.tracks.forEach(function(t){ if(t.active){ t.active=false; t.interrupted=true; t.end=(t.pts.length?t.pts[t.pts.length-1][2]:t.start); dbPut('tracks',t); fixed++; } });
+    var fixed=0, live=null; st.tracks.forEach(function(t){ if(!t.active) return; var hb=t.hb||(t.pts.length?t.pts[t.pts.length-1][2]:t.start);
+      if(!live&&Date.now()-hb<RESUME_MS) live=t; else{ t.active=false; t.interrupted=true; t.end=hb; dbPut('tracks',t); fixed++; } });
     if(fixed) setTimeout(function(){ T('Tracking sebelumnya terputus; data yang sudah terekam tetap tersimpan','warn'); },1500);
+    if(live) setTimeout(function(){ resumeTrack(live); },300);
+    setTimeout(draftRestore,900);
     var wait=0, iv=setInterval(function(){ wait++; if(M()&&typeof L!=='undefined'){ clearInterval(iv); bindMapMove(); if(S.showOnMap) redrawAll(); } else if(wait>120) clearInterval(iv); },500); }); }
 function init(){ installRibbon(); buildPanel(); loadAll(); refreshUI(); }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
@@ -46300,6 +46489,32 @@ html body .sv-badge.q4{background:#B42318;color:#fff}
     mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
   #sg-bar.f4 #rg-search:focus-within::after{display:none}
 }
+
+/* ═══ Kamera dalam app, ajakan lanjut tracking, catatan galeri ═══ */
+#sv-cam{position:fixed;inset:0;z-index:9800;background:#000;color:#fff;font-family:var(--ui)}
+#sv-cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#sv-cam .cm-top,#sv-cam .cm-bot{position:absolute;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+#sv-cam .cm-top{top:0;padding-top:calc(12px + env(safe-area-inset-top));background:linear-gradient(rgba(0,0,0,.55),transparent)}
+#sv-cam .cm-bot{bottom:0;padding-bottom:calc(18px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.6))}
+#sv-cam .cm-b{width:48px;height:48px;border-radius:50%;border:0;background:rgba(0,0,0,.5);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
+#sv-cam .cm-t{min-width:96px;min-height:48px;padding:0 16px;border-radius:24px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.5);color:#fff;font:600 14px var(--ui);cursor:pointer;touch-action:manipulation}
+#sv-cam .cm-shot{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:transparent;padding:3px;cursor:pointer;touch-action:manipulation}
+#sv-cam .cm-shot::after{content:"";display:block;width:100%;height:100%;border-radius:50%;background:#fff;transition:transform .08s}
+#sv-cam .cm-shot:active::after{transform:scale(.84)}
+#sv-cam .cm-shot:disabled{opacity:.45;cursor:not-allowed}
+#sv-cam .cm-n{font:600 14px var(--ui);padding:6px 12px;border-radius:14px;background:rgba(0,0,0,.5)}
+#sv-cam .cm-n:empty{display:none}
+#sv-cam .cm-msg{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);text-align:center;font:600 15px/1.5 var(--ui);color:#fff;text-shadow:0 1px 3px #000}
+#sv-cam .cm-msg.err{background:#7a1f1f;padding:14px 16px;border-radius:12px;text-shadow:none}
+#sv-cam .cm-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#sv-cam .cm-flash.on{animation:cmf .22s ease-out}
+@keyframes cmf{from{opacity:.8}to{opacity:0}}
+@media (prefers-reduced-motion:reduce){#sv-cam .cm-flash.on{animation:none}#sv-cam .cm-shot::after{transition:none}}
+#sv-cam button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#sv-resume{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:9790;max-width:480px;margin:0 auto;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:12px;background:var(--card,#fff);color:var(--txt,#1c2330);border:1px solid var(--rg-line,#c8cfd9);box-shadow:0 8px 28px rgba(0,0,0,.3);font:500 13.5px/1.45 var(--ui)}
+#sv-resume div{display:flex;gap:8px}
+#sv-resume .sv-btn{flex:1;min-height:46px}
+body:has(#sv-cam) #sg-toast{bottom:auto!important;top:calc(76px + env(safe-area-inset-top));flex-direction:column}
 </style>
 <style id="sg-antislop-z51">
 /* ═══ v6.8z51, Finishing mengikuti antislop-ui (CSS saja) ═══
