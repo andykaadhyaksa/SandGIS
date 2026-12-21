@@ -1,0 +1,11 @@
+v6.8z61, pengolahan DEM/TIF lebih ringan. Hasil gambar identik piksel demi piksel dengan versi sebelumnya.
+- Hillshade 2D: dulu seluruh raster dihitung sekaligus di thread utama (tampilan beku sekitar 1,1 detik untuk 9 juta piksel, lebih lama untuk raster besar) lalu PNG dikodekan sinkron. Sekarang:
+  - raster dibagi menjadi pita baris yang dihitung paralel di Worker (mengikuti jumlah inti CPU), dengan satu baris tumpang tindih agar sambungan antar pita mulus;
+  - PNG dikodekan lewat toBlob dan dipasang sebagai Object URL, bukan data URL;
+  - menggeser azimuth atau altitude berkali-kali tidak menumpuk: hanya hasil terakhir yang dipasang;
+  - jeda terpanjang pada layar turun dari sekitar 1150 ms menjadi sekitar 165 ms (diukur di sandbox 2 inti).
+- Saklar Worker paralel di Setting > Sistem > Performa dihormati. Jika dimatikan, hillshade kembali dihitung di satu jalur.
+- Dari v6.8z60: bilah atas tidak lagi terpotong atau bertumpuk di semua lebar dan bahasa; logo sama di Indonesia dan Inggris.
+- Dari v6.8z59: GPU performa tinggi, lencana status GPU dan CPU, relief 3D DXF paralel.
+Pembacaan file TIF (dekode, reproyeksi) dan kontur sudah berjalan di Worker dan berselang kecil, jadi tidak diubah.
+Muat ulang sekali agar service worker memakai versi baru.

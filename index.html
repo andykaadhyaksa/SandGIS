@@ -16877,7 +16877,39 @@ function _hornHillshadePixel(grid, r, c, w, h, cellSz, zFactor, azimDeg, altDeg,
  * @param {number} [zFactor] - Z exaggeration, default 1.5
  * @param {number} [blendOpa]- Opasitas overlay hillshade (0-1), default 0.6
  */
-function tifRenderHillshade(layerObj, azimuth, altitude, zFactor, blendOpa) {
+/* Horn 3x3 untuk satu pita baris (flat memuat baris halo atas/bawah bila ada) menjadi RGBA.
+   Mandiri tanpa variabel luar supaya bisa dijalankan di Web Worker. */
+function _tifHillshadeBand(flat, width, rows, haloTop, cellSz, azimuth, altitude) {
+  var total = flat.length / width, out = new Uint8ClampedArray(rows * width * 4);
+  var azR = azimuth * Math.PI / 180, altR = altitude * Math.PI / 180;
+  var cosAlt = Math.cos(altR), sinAlt = Math.sin(altR), k8 = 8 * cellSz;
+  for (var r = 0; r < rows; r++) {
+    var lr = r + haloTop, rm = lr > 0 ? lr - 1 : 0, rp = lr < total - 1 ? lr + 1 : lr;
+    for (var c = 0; c < width; c++) {
+      var idx = (r * width + c) * 4;
+      var zc = flat[lr * width + c];
+      if (zc !== zc) { out[idx+3] = 0; continue; }
+      var cm = c > 0 ? c - 1 : 0, cp = c < width - 1 ? c + 1 : c;
+      var z0 = flat[rm*width+cm], z1 = flat[rm*width+c], z2 = flat[rm*width+cp];
+      var z3 = flat[lr*width+cm],                         z5 = flat[lr*width+cp];
+      var z6 = flat[rp*width+cm], z7 = flat[rp*width+c], z8 = flat[rp*width+cp];
+      if (z0 !== z0) z0 = zc; if (z1 !== z1) z1 = zc; if (z2 !== z2) z2 = zc;
+      if (z3 !== z3) z3 = zc; if (z5 !== z5) z5 = zc;
+      if (z6 !== z6) z6 = zc; if (z7 !== z7) z7 = zc; if (z8 !== z8) z8 = zc;
+      var dzdx = ((z2 + 2*z5 + z8) - (z0 + 2*z3 + z6)) / k8;
+      var dzdy = ((z6 + 2*z7 + z8) - (z0 + 2*z1 + z2)) / k8;
+      var slope = Math.atan(Math.sqrt(dzdx*dzdx + dzdy*dzdy));
+      var aspectGeo = Math.PI / 2 - Math.atan2(-dzdy, dzdx);
+      var illum = cosAlt * Math.cos(slope) + sinAlt * Math.sin(slope) * Math.cos(azR - aspectGeo);
+      var hs = illum > 0 ? Math.round(illum * 255) : 0;
+      out[idx] = hs; out[idx+1] = hs; out[idx+2] = hs; out[idx+3] = 255;
+    }
+  }
+  return out;
+}
+var _tifHsPool = null, _TIF_HS_WORKER_MIN = 1500000;
+
+async function tifRenderHillshade(layerObj, azimuth, altitude, zFactor, blendOpa) {
   if (!layerObj || !layerObj.georaster) return;
   var g = layerObj.georaster;
 
@@ -16892,62 +16924,58 @@ function tifRenderHillshade(layerObj, azimuth, altitude, zFactor, blendOpa) {
   var grid   = g.values[0]; // Array 2D [row][col]
 
   // Ukuran sel dalam meter, perkiraan kasar dari derajat lat/lon
-  // 1 derajat ≈ 111320 m; pikselWidth dalam derajat → meter
   var cellSzX = (g.pixelWidth  || 0.00027) * 111320;
   var cellSzY = (g.pixelHeight || 0.00027) * 111320;
   var cellSz  = (cellSzX + cellSzY) / 2;
 
-  // Buat canvas off-screen
+  var tok = layerObj._hsTok = (layerObj._hsTok || 0) + 1;
+
   var canvas = document.createElement('canvas');
   canvas.width  = width;
   canvas.height = height;
   var ctx = canvas.getContext('2d');
-  var imgData = ctx.createImageData(width, height);
-  var data = imgData.data;
 
-  // Versi cepat: grid datar Float32 (NaN = nodata), Horn 3×3 inline tanpa alokasi per-piksel
-  var flat = new Float32Array(width * height);
+  // Grid datar Float32 (NaN = nodata) sudah dikalikan faktor Z
+  var flat = new Float32Array(width * height), tYield = performance.now();
   for (var rr0 = 0; rr0 < height; rr0++) {
+    if ((rr0 & 63) === 63 && performance.now() - tYield > 25) {
+      await new Promise(function(r) { setTimeout(r, 0); });
+      if (layerObj._hsTok !== tok) return;
+      tYield = performance.now();
+    }
     var rowSrc = grid[rr0], o0 = rr0 * width;
     for (var cc0 = 0; cc0 < width; cc0++) {
       var vv = rowSrc[cc0];
       flat[o0 + cc0] = (vv === null || vv === undefined || vv !== vv || vv === noData) ? NaN : vv * zFactor;
     }
   }
-  var azR = azimuth * Math.PI / 180, altR = altitude * Math.PI / 180;
-  var cosAlt = Math.cos(altR), sinAlt = Math.sin(altR), k8 = 8 * cellSz;
-  for (var r = 0; r < height; r++) {
-    var rm = r > 0 ? r - 1 : 0, rp = r < height - 1 ? r + 1 : r;
-    for (var c = 0; c < width; c++) {
-      var idx = (r * width + c) * 4;
-      var zc = flat[r * width + c];
-      if (zc !== zc) { data[idx+3] = 0; continue; }
-      var cm = c > 0 ? c - 1 : 0, cp = c < width - 1 ? c + 1 : c;
-      var z0 = flat[rm*width+cm], z1 = flat[rm*width+c], z2 = flat[rm*width+cp];
-      var z3 = flat[r*width+cm],                          z5 = flat[r*width+cp];
-      var z6 = flat[rp*width+cm], z7 = flat[rp*width+c], z8 = flat[rp*width+cp];
-      if (z0 !== z0) z0 = zc; if (z1 !== z1) z1 = zc; if (z2 !== z2) z2 = zc;
-      if (z3 !== z3) z3 = zc; if (z5 !== z5) z5 = zc;
-      if (z6 !== z6) z6 = zc; if (z7 !== z7) z7 = zc; if (z8 !== z8) z8 = zc;
-      var dzdx = ((z2 + 2*z5 + z8) - (z0 + 2*z3 + z6)) / k8;
-      var dzdy = ((z6 + 2*z7 + z8) - (z0 + 2*z1 + z2)) / k8;
-      var slope = Math.atan(Math.sqrt(dzdx*dzdx + dzdy*dzdy));
-      var aspectGeo = Math.PI / 2 - Math.atan2(-dzdy, dzdx);
-      var illum = cosAlt * Math.cos(slope) + sinAlt * Math.sin(slope) * Math.cos(azR - aspectGeo);
-      var hs = illum > 0 ? Math.round(illum * 255) : 0;
-      data[idx] = hs; data[idx+1] = hs; data[idx+2] = hs; data[idx+3] = 255;
-    }
-  }
-  ctx.putImageData(imgData, 0, 0);
 
-  // Gunakan Object URL agar lebih efisien di memori untuk canvas besar
-  var dataUrl;
-  try {
-    // toBlob lebih efisien tapi async, pakai toDataURL sebagai fallback sinkron
-    dataUrl = canvas.toDataURL('image/png');
-  } catch(e) {
-    dataUrl = canvas.toDataURL();
+  // Bagi per pita baris (dengan 1 baris halo) agar tiap inti CPU mengerjakan satu bagian.
+  var bands = 1;
+  if (window.SGPerf && SGPerf.canWork && width * height >= _TIF_HS_WORKER_MIN) bands = Math.max(1, Math.min(SGPerf.size * 2, Math.ceil(height / 256)));
+  var per = Math.ceil(height / bands), jobs = [];
+  for (var b = 0; b < bands; b++) {
+    var y0 = b * per, y1 = Math.min(height, y0 + per); if (y0 >= y1) break;
+    var h0 = y0 > 0 ? 1 : 0, h1 = y1 < height ? 1 : 0;
+    jobs.push({ y0: y0, rows: y1 - y0, halo: h0, from: (y0 - h0) * width, to: (y1 + h1) * width });
   }
+  var parts = null;
+  if (jobs.length > 1) {
+    try {
+      _tifHsPool = _tifHsPool || SGPerf.pool(_tifHillshadeBand);
+      parts = await Promise.all(jobs.map(function(j) {
+        return _tifHsPool.run([flat.slice(j.from, j.to), width, j.rows, j.halo, cellSz, azimuth, altitude]);
+      }));
+    } catch (e) { parts = null; }
+  }
+  if (!parts) parts = jobs.map(function(j) { return _tifHillshadeBand(jobs.length > 1 ? flat.slice(j.from, j.to) : flat, width, j.rows, j.halo, cellSz, azimuth, altitude); });
+  if (layerObj._hsTok !== tok || _tifLayers.indexOf(layerObj) < 0) return;
+  jobs.forEach(function(j, i) { ctx.putImageData(new ImageData(parts[i], width, j.rows), 0, j.y0); });
+
+  // PNG dikodekan di luar thread utama lewat toBlob; Object URL jauh lebih ringan daripada data URL.
+  var blob = await new Promise(function(res) { try { canvas.toBlob(res, 'image/png'); } catch (e) { res(null); } });
+  if (layerObj._hsTok !== tok || _tifLayers.indexOf(layerObj) < 0) return;
+  var dataUrl = blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
 
   // Bounds: [ymin, xmin] → [ymax, xmax] format Leaflet
   var bounds = [[g.ymin, g.xmin], [g.ymax, g.xmax]];
@@ -16956,6 +16984,8 @@ function tifRenderHillshade(layerObj, azimuth, altitude, zFactor, blendOpa) {
   if (layerObj.hillshadeLayer && _map && _map.hasLayer(layerObj.hillshadeLayer)) {
     _map.removeLayer(layerObj.hillshadeLayer);
   }
+  if (layerObj._hsUrl) { try { URL.revokeObjectURL(layerObj._hsUrl); } catch (e) {} }
+  layerObj._hsUrl = blob ? dataUrl : null;
 
   var hl = L.imageOverlay(dataUrl, bounds, { opacity: blendOpa, interactive: false });
   if (!_tifIsHidden(layerObj)) hl.addTo(_map);
@@ -46237,6 +46267,39 @@ html body .sv-badge.q4{background:#B42318;color:#fff}
 @media (max-width:700px){#sg-perf{display:none}}
 @media (pointer:coarse){#sg-perf{min-height:44px}}
 .sg6-btn[hidden]{display:none}
+
+/* Bilah atas: tidak ada elemen yang terpotong atau bertumpuk, apa pun bahasanya */
+@media (min-width:701px){
+  #sg-bar .sg-brand,#sg-bar .sg-name,#sg-bar .sg-name span{flex:none;white-space:nowrap}
+  #sg-bar #rg-tabs,#sg-bar #sg-theme,#sg-bar #sg-back,#sg-bar #sg-gen,#sg-bar #sg-as,#sg-bar #sg-perf,#sg-bar .sg-btn-file{flex-shrink:0;white-space:nowrap}
+  #sg-bar #sg-gen span,#sg-bar #sg-theme span,#sg-bar #sg-as span{white-space:nowrap}
+  #sg-bar #rg-search{min-width:0}
+  #sg-bar.f1 #sg-as-txt,#sg-bar.f1 #sg-perf span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #sg-bar.f1 #sg-as,#sg-bar.f1 #sg-perf{padding:0 9px}
+  #sg-bar.f2 #rg-search kbd{display:none}
+  #sg-bar.f2 #rg-search{flex:0 1 120px!important;min-width:96px!important}
+  #sg-bar.f2 #rg-search input{padding-right:10px}
+  #sg-bar.f3 #sg-theme-txt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  #sg-bar.f3 #sg-theme,#sg-bar.f3 #sg-back{gap:0!important;padding:0 9px!important}
+  #sg-bar.f3 #sg-back{font-size:0!important}
+  #sg-bar.f3 #sg-back svg{width:15px;height:15px}
+  #sg-bar.f4 #rg-search{flex:0 0 34px!important;min-width:34px!important;max-width:34px}
+  #sg-bar.f4 #rg-search input{padding:0;color:transparent;cursor:pointer;background-position:center!important}
+  #sg-bar.f4 #rg-search input::placeholder{color:transparent}
+  #sg-bar.f4 #rg-search input:focus{position:fixed;top:44px;right:12px;width:260px;z-index:30;padding:0 12px 0 28px;color:var(--txt);background-position:8px center!important}
+  #sg-bar.f4 #rg-search input:focus::placeholder{color:var(--mute)}
+  #sg-bar.f5 #rg-tabs .rg-tab{padding-left:7px!important;padding-right:7px!important}
+  #sg-bar.f6 #sg-save-as{display:none}
+  #sg-bar.f7 #rg-tabs{flex:1 1 0!important;min-width:0!important;overflow-x:auto!important;scrollbar-width:none}
+  #sg-bar.f7 #rg-tabs::-webkit-scrollbar{display:none}
+  #sg-bar.f7 #rg-tabs .rg-tab{flex:none}
+}
+@media (min-width:701px){
+  #sg-bar.f4 #rg-search::after{content:"";position:absolute;left:50%;top:50%;width:15px;height:15px;transform:translate(-50%,-50%);background:var(--mute);pointer-events:none;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
+  #sg-bar.f4 #rg-search:focus-within::after{display:none}
+}
 </style>
 <style id="sg-antislop-z51">
 /* ═══ v6.8z51, Finishing mengikuti antislop-ui (CSS saja) ═══
@@ -48452,6 +48515,46 @@ html body .rg-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-spac
   }
   function close(){ var p = $('flow-panel'); if (p) p.classList.remove('on'); }
   window.flowOpen = open; window.flowClose = close;
+})();
+</script>
+<script id="sg-barfit">
+/* Bilah atas: ciutkan elemen berprioritas rendah bertahap sampai semuanya muat. Logo tidak ikut dikecilkan. */
+(function () {
+  var mo = [], bar = document.getElementById('sg-bar'), tight = window.matchMedia('(max-width:700px)'), raf = 0, busy = false;
+  if (!bar) return;
+  function label(el) {
+    if (!el) return;
+    var t = (el.textContent || '').trim();
+    if (t && el.getAttribute('aria-label') !== t) el.setAttribute('aria-label', t);
+  }
+  /* Ukur tepi kanan item terakhir, bukan scrollWidth yang dibulatkan. */
+  function overflows() {
+    var edge = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0) + 0.5, max = 0;
+    [].forEach.call(bar.querySelectorAll(':scope > *, :scope > .sg-r > *'), function (e) {
+      var r = e.getBoundingClientRect();
+      if (r.width > 0 && getComputedStyle(e).position !== 'absolute' && r.right > max) max = r.right;
+    });
+    return max > edge;
+  }
+  function fit() {
+    raf = 0; busy = true;
+    bar.classList.remove('f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7');
+    if (!tight.matches) {
+      label(document.getElementById('sg-theme')); label(document.getElementById('sg-back')); label(document.getElementById('sg-as'));
+      for (var n = 1; n <= 7 && overflows(); n++) bar.classList.add('f' + n);
+    }
+    mo.forEach(function (m) { m.takeRecords(); });
+    busy = false;
+  }
+  function queue() { if (!raf && !busy) raf = requestAnimationFrame(fit); }
+  window.addEventListener('resize', queue);
+  window.addEventListener('sgperf', queue);
+  tight.addEventListener('change', queue);
+  mo.push(new MutationObserver(queue)); mo[0].observe(bar, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'data-st'] });
+  var tabs = document.getElementById('rg-tabs');
+  if (tabs) { mo.push(new MutationObserver(queue)); mo[1].observe(tabs, { childList: true, characterData: true, subtree: true }); }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(queue);
+  queue();
 })();
 </script>
 </body>
