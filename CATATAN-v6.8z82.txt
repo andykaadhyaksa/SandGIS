@@ -1,0 +1,7 @@
+SandGIS v6.8z82 (22 Desember 2026)
+
+Buat Kolam, mode "Beberapa kolam"
+1. Pilihan "Dimensi sama untuk semua" atau "Dimensi berbeda tiap kolam".
+2. Bila berbeda, tiap kolam punya kartu isian: kedalaman, lereng dalam, tinggi jagaan, dan elevasi bibir. Isian kosong mengikuti nilai umum. Kapasitasnya tertulis di kartu.
+3. Elevasi bibir sendiri hanya untuk kolam yang berdiri sendiri. Petak dari satu tapak berbagi satu galian, jadi elevasi bibirnya sama.
+4. Tapak di peta diberi nama kolam agar mudah dicocokkan dengan kartunya.

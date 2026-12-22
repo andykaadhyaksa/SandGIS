@@ -1,0 +1,11 @@
+SandGIS v6.8z81 (22 Desember 2026)
+
+Buat Kolam: beberapa kolam sekaligus
+1. Pilihan "Satu kolam" atau "Beberapa kolam" di bagian atas panel. Mode beberapa kolam menampung hingga 30 tapak: dari daftar, klik di peta, gambar baru, atau tombol "Semua poligon".
+2. "Bagi tiap tapak menjadi petak": satu tapak dibagi menurut kolom dan baris dengan tanggul rata di antaranya. Petak-petak ini dihitung sebagai satu galian dan disimpan sebagai satu layer.
+3. Elevasi bibir: tiap kolam ikut DEM, tiap kolam seimbang gali-timbun, atau sama untuk semua. Kolam berjarak kurang dari 60 m yang elevasinya sama digabung dalam satu galian.
+4. Kapasitas total dan kapasitas tiap kolam tampil di panel. Nama diberi nomor otomatis dari awalan.
+5. Semua kolam memakai dimensi yang sama. Untuk kedalaman berbeda, buat dalam kelompok terpisah.
+
+3D
+6. Saat server medan dunia tidak terjangkau (offline), relief dari DEM/DXF milik sendiri tetap tampil.

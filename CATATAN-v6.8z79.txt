@@ -1,0 +1,10 @@
+SandGIS v6.8z79 (22 Desember 2026)
+
+1. Geser peta jauh lebih ringan
+   - Kolam/DXF mode Solid tidak lagi dilukis ulang di setiap frame saat peta digeser.
+   - Garis kontur, SHP, dan DXF tidak lagi dilukis ulang tiap geseran selesai selama layar masih di dalam area yang sudah tergambar.
+   - Uji dengan 371 level kontur rapat dan kolam solid, tanpa GPU: 14,8 fps menjadi 24 sampai 30 fps, jeda 95% frame 200 ms menjadi 50 sampai 83 ms.
+
+2. Bahasa
+   - Teks tombol yang tertinggal dalam bahasa Inggris setelah kembali ke Indonesia (misalnya "Show on Map") sudah ikut berganti.
+   - Daftar layer dan jumlah segitiga disusun ulang saat bahasa diganti.

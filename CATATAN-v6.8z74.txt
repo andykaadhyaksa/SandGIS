@@ -1,0 +1,13 @@
+SandGIS v6.8z74 (dari v6.8z73)
+
+Tampilan HP
+- Nama "OpenStreetMap" di tab Peta dasar tidak lagi patah di tengah kata.
+- Toast selebar layar dan duduk di atas bar bawah, tidak menutupi panel. Tombol tutup 44 px di layar sentuh.
+
+Kontras dan aksesibilitas
+- Analisis DAS: teks keterangan dan label pada langkah terkunci kini terbaca (AA). Kontrol yang terkunci ditandai disabled, aktif lagi saat langkah sebelumnya selesai.
+- Tombol Jeda (Survey) memakai aria-disabled saat belum tracking.
+- Hasil ukur: 0 temuan kontras di 390 px dan 1440 px, terang dan gelap.
+
+Stabilitas offline
+- Service worker kini ikut menyimpan MapLibre (peta 3D) dan pdf.js (baca PDF), sehingga fitur itu jalan tanpa internet setelah dibuka sekali. Muat ulang app sekali agar versi baru terpasang.

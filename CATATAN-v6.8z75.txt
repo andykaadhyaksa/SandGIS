@@ -1,0 +1,19 @@
+SandGIS v6.8z75 (dari v6.8z74)
+
+Bilah atas
+- Tinggi 48 px, semua tombol 32 px di satu garis tengah. Sebelumnya 36 px sehingga tombol menempel ke tepi.
+- Urutan: berkas, tab, cari, status, tema, Generate Peta. Autosave dan GPU menjadi teks status biasa.
+- Tab "Proyek" kini segaya dengan tab lain.
+
+Ikon
+- Tab peta: ikon baru (lembar peta dengan alur sungai dan satu titik). Peta dasar: bola dunia. Project: folder. Layout dan Generate: halaman. OpenStreetMap: jalan.
+- Panah, tanda tambah dan tanda tutup kini ikon garis, bukan karakter teks.
+
+Tab peta
+- Tab aktif menyatu dengan bidang kerja. Bisa dibuka dengan Enter dan diganti nama dengan F2.
+- Di HP baris tab tidak lagi terpotong di atas.
+
+Lain-lain
+- Ribbon 78 px, nama grup tidak terpotong. Label desktop kembali 12 px (di v6.8z74 ikut mengecil ke 11 px).
+- Bilah pratinjau di halaman Layout dan atribusi peta mengikuti tema.
+- Terjemahan Inggris: Autosave, GPU, Gambar / PDF, Peta 1, menu tambah peta.

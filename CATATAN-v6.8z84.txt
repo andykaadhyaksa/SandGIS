@@ -1,0 +1,11 @@
+SandGIS v6.8z84 (22 Desember 2026)
+
+1. Ubah kolam yang sudah jadi
+   Panel Buat Kolam > Ubah kolam, atau klik garis kolam di peta lalu "Ubah kolam".
+   Kedalaman, jagaan, lereng, elevasi bibir, nama, kontur, dan undakan dihitung ulang di tempat. Angka sebelumnya tampil sebagai pembanding.
+   Kolam gabungan bisa disamakan atau dibedakan tiap petaknya. Warna dan gaya garis dipertahankan. Perubahan bisa di-Undo.
+   Tanpa DEM, dipakai tanah asli yang tersimpan di kolam. Bentuk tapak tidak berubah.
+2. Tracking survei
+   Filter baru memperhitungkan galat GPS yang bertahan beberapa detik. Titik yang sudah terekam diperbaiki lagi memakai bacaan sesudahnya, lalu jaraknya dihitung ulang.
+3. Di HP, notifikasi tidak lagi menutupi tombol panel kolam.
+4. Popup kolam menampilkan nama kolam dan hanya atribut yang berguna.

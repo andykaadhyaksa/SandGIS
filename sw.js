@@ -1,5 +1,5 @@
 /* Sand GIS service worker — v6.2 (offline penuh: pustaka CDN ikut di-cache) */
-const VERSION = 'sandgis-v6.8z73-20261221';
+const VERSION = 'sandgis-v6.8z85-20261222';
 const LIB_CACHE = 'sandgis-lib-v1';            /* pustaka CDN: tetap disimpan antar-versi aplikasi */
 const CORE = [
   './', './index.html', './manifest-v5.webmanifest',
@@ -25,7 +25,11 @@ const LIBS = [
   'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',
   'https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-wasm.js',
   'https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-wasm.wasm',
-  'https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js'
+  'https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css',
+  'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
 ];
 const LIB_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'unpkg.com'];
 

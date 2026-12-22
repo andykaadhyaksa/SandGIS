@@ -1,0 +1,18 @@
+SandGIS v6.8z76 (dari v6.8z75)
+
+Peta dasar
+- 10 pilihan baru: RBI Resmi BIG (1:5.000 s.d. 1:1 juta), OSM Jerman, Transportasi Umum, Hillshade Esri terang dan gelap,
+  Fisik Esri, Terrain Terang EOX, Elevasi Berwarna NASA, Blue Marble, Cahaya Malam. Tersedia juga di Layout dan peta 3D.
+- 4 overlay baru: Bayangan Relief, Air Permukaan 1984-2021, Hujan Satelit (3 hari lalu), Rambu Laut.
+- "Carto" dihapus: di peta 2D isinya kembar dengan Esri Gray/Dark, di 3D CARTO kini mewajibkan API key.
+  Project lama yang memakainya otomatis pindah ke padanan Esri.
+
+Performa
+- DEM/TIF digambar lewat ImageData dan dicicil per frame (sebelumnya fillRect per piksel).
+- Peta 3D memakai 2 sampai 6 worker (bawaan MapLibre di Chrome: 1).
+- Worker analisis sampai 16 (sebelumnya maksimal 8), HP maksimal 4.
+- Laptop 8 core ke atas dengan RAM 8 GB ke atas: cache tile lebih besar, batas DEM 32 juta sel (sebelumnya 20 juta).
+- Setting > Performa: tombol "Uji kecepatan", RAM, dan mode perangkat.
+
+Stabilitas
+- Peta Layout yang ditutup kini benar-benar dilepas dari memori.

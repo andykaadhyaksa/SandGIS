@@ -1,0 +1,23 @@
+SandGIS v6.8z78 (22 Desember 2026)
+
+1. Bahasa
+   - Sekitar 3.200 teks dan pola baru untuk mode Inggris: panel, dialog, tooltip, notifikasi, 3D Medan, Analisis DAS, Hidrogeologi, Survei.
+   - Mode Indonesia: tombol dan label yang masih Inggris diterjemahkan (Setelan, Gelap, Unggah, Unduh, Survei, Buat Peta).
+   - Pemisah ribuan dan nama bulan mengikuti bahasa. Nama yang diketik pengguna tidak diubah.
+   - Tetap Inggris dengan sengaja: istilah menu HEC-HMS dan nama produk peta dasar.
+
+2. Buat Kolam: volume langsung terlihat
+   - Kapasitas tampung (m3) tampil besar dan ikut berubah saat angka diubah. Dihitung sampai muka air rencana (kedalaman dikurangi tinggi jagaan).
+   - Galian dan timbunan tanah dihitung terhadap DEM. Kapasitas juga tertulis sebagai label kolam di peta.
+
+3. Buat Kolam: sisi berundak
+   - Bila DEM (.tif) dimuat, sisi luar kolam digambar berjenjang sampai bertemu tanah asli. Sisi bukit dikikis, sisi lembah ditimbun.
+   - Bisa diatur: tinggi dan lebar jenjang, lereng galian, lereng timbunan, lebar jalan bibir.
+   - "Seimbangkan gali dan timbun" mencari elevasi bibir yang galian dan timbunannya sama.
+   - Tampil di peta 2D, 3D Medan, dan DXF (layer KOLAM_JENJANG_ATAS, KOLAM_JENJANG_KAKI, KOLAM_BATAS_GALIAN).
+   - Nilai bawaan (jenjang 5 m, lebar 3 m, galian 1:1, timbunan 1:2) hanya titik awal. Kestabilan lereng harus diperiksa ahli geoteknik.
+
+4. Perbaikan
+   - "Ikut DEM (TIF)" di 3D kini memotong medan sesuai kolam dan tidak lagi berpetak pada DEM beresolusi kasar.
+   - Elevasi bibir kolam baru tidak lagi terpengaruh kolam lain di dekatnya.
+   - 3D tidak lagi menggeser elevasi bibir kolam berundak yang sudah dipilih.

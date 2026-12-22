@@ -10,3 +10,6 @@ Design Read: aplikasi GIS berbasis peta untuk surveyor dan analis tambang, bahas
 - Fokus: cincin 2 px aksen di semua kontrol (`:focus-visible`).
 - Gerak: 0.14 detik, satu kurva, mati bila `prefers-reduced-motion`.
 - Warna data layer (palet pengguna) sengaja tidak diubah.
+- Bilah atas (v6.8z75): tinggi 48 px, semua kontrol 32 px di satu garis tengah. Urutan: berkas, tab, cari, status, tema, Generate. Tab aktif ditandai garis 2 px di tepi bawah bilah.
+- Ikon: satu makna satu ikon. Lembar peta dengan alur sungai = tab peta, halaman = layout dan Generate, bola dunia = peta dasar, folder = project. Garis 1.6 sampai 1.8, sudut membulat, tanpa emoji.
+- Tab dokumen: tab aktif menyatu dengan bidang kerja dan ikonnya berwarna aksen.

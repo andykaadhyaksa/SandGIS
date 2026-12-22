@@ -1,0 +1,10 @@
+SandGIS v6.8z85 (22 Desember 2026)
+
+1. DEM / DEMNAS kembali tampil di atas basemap
+   Sejak mesin gambar DEM yang cepat dipasang, ubinnya digambar tetapi tetap tersembunyi. Ukuran ubinnya juga dikunci supaya posisinya tepat.
+2. Kolam bersebelahan
+   Undakan tidak lagi masuk ke tapak kolam lain, baik yang dibuat bersamaan maupun satu per satu. Kolam lama ikut menyesuaikan.
+   Kolam yang saling menempel memakai satu elevasi bibir karena tanggulnya sama. Elevasi yang diisi sendiri tetap dipakai; beda tingginya digambar sebagai dinding tegak dan diberi peringatan.
+3. Sembunyikan garis kontur di bawah SHP/DXF
+   Garis dipotong tepat di tepi luar kolam, undakan, poligon, atau kumpulan garis DXF. Potongannya diperbarui saat layer ditambah, diubah, disembunyikan, atau dihapus.
+4. Setelah kolam dibuat, peta langsung mengarah ke kolam itu.

@@ -1,0 +1,7 @@
+SandGIS v6.8z80 (22 Desember 2026)
+
+Buat Kolam
+1. Undakan tidak lagi digambar sebelum "Buat Kolam" diklik. Sebelum itu hanya garis tapak dan angka volume yang tampil.
+2. Kolam yang dihapus langsung hilang bersama undakan dan permukaan solidnya. Panel selalu mulai kosong setelah kolam dibuat, panel ditutup, atau poligon tapaknya dihapus.
+3. Undakan mengikuti kondisi sekitar: DXF bertinggi (kontur, 3DFACE, mesh) didahulukan atas DEM, begitu juga kolam lain di sebelahnya. Beda tinggi DXF dan DEM sampai 10 m diredam dalam 20 m dari tepi DXF.
+4. Panel memberi tahu bila undakan mengenai DXF, memotong kolam lain, atau tapaknya bertumpuk dengan kolam lama. Pilihan "Ikuti DXF dan kolam lain di sekitarnya" bisa dimatikan, misalnya bila DXF itu baru rencana.

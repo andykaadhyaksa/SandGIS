@@ -1,0 +1,7 @@
+SandGIS v6.8z83 (22 Desember 2026): stabilitas dan kecepatan
+
+1. Daftar Garis/Poligon: tabel koordinat disusun saat dibuka saja, 1.000 titik per bagian. Sebelumnya semua titik disusun walau tersembunyi, sehingga menambah satu objek bisa membekukan app.
+2. Pemantau Undo berhenti saat peta digeser atau di-zoom, dan jedanya mengikuti besar data.
+3. Riwayat Undo menghitung data layer yang sudah dihapus. Batasnya sekitar 512 MB (96 MB di HP). Bila lewat, langkah paling lama dilepas; langkah terakhir selalu bisa diurungkan.
+4. Cache lereng kolam dilepas saat kolam dihapus.
+5. Cadangan berkala dibuat tiap 10 menit sesuai keterangan di dialognya, dan dijalankan saat app senggang.

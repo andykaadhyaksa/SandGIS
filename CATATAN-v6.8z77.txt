@@ -1,0 +1,11 @@
+SandGIS v6.8z77 (dari v6.8z76)
+
+Jahit DEM (Data > TIF / DEMNAS, panel muncul bila ada 2 DEM atau lebih)
+- DEM yang bersinggungan, tumpang tindih, atau bercelah sampai 5 sel disambung tanpa tebing.
+- "Samakan elevasi": DEM lain digeser rata mengikuti acuan (DEM teratas). Bila dimatikan, hanya daerah sekitar sambungan yang disesuaikan.
+- Panel menampilkan berapa meter tiap DEM digeser. Selisih di atas 30 m diberi peringatan.
+- "Jadikan layer": hasil bisa dipilih di 3D, DAS, kontur, dan profil. "Unduh TIF": GeoTIFF Float32 WGS 84.
+- Layer jahitan tidak ikut tersimpan di file project. Unduh TIF-nya atau jahit ulang.
+
+Peta 3D
+- Opsi "Ikut DEM (TIF)": tepi luar DEM kini dijahit ke medan sekitar.
