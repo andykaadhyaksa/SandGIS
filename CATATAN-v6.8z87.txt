@@ -1,0 +1,5 @@
+SandGIS v6.8z87 (tab Layout)
+
+- Zoom pratinjau pilihan Anda tidak lagi kembali ke otomatis saat menu kiri diedit.
+  Kembali otomatis hanya saat tombol Paskan ditekan atau ukuran kertas diganti.
+- Posisi dan zoom peta layout tidak lagi kembali ke awal saat peta dibangun ulang.

@@ -1,0 +1,12 @@
+SandGIS v6.8z86 (tab Layout)
+
+1. Tombol panel samping disembunyikan saat tampilan Layout.
+2. Menu pengaturan kiri memanjang sampai bawah, tombol Cetak/Unduh menempel di bawah (layar lebar).
+3. Isian Tahun di Pengaturan Kop (kosong = tahun berjalan).
+4. Kartu "Ukuran Font Kop": geser semua sekaligus atau per bagian (70-180%), termasuk skala batang.
+   Panjang batang skala tidak diubah supaya tetap sesuai skala. Angka tengah yang berdempetan disembunyikan.
+5. Teks default DASAR dan SUMBER PETA diganti. CATATAN tetap seperti sebelumnya.
+   Proyek yang teksnya sudah diubah sendiri tidak ditimpa.
+
+Catatan: bila font diperbesar sampai kop melebihi kertas, unduhan PNG ikut memanjang,
+tetapi cetak PDF bisa terpotong. Peringatan muncul di kartu font.
