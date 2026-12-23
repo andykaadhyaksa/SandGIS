@@ -1,0 +1,4 @@
+SandGIS v6.8z89 (23 Desember 2026)
+
+- Tab Layout: slider baru "Jarak logo ke nama perusahaan" (0 sampai 40 px).
+  Nilainya ikut tersimpan di file proyek; "Kembalikan ukuran" mengembalikannya ke 0.

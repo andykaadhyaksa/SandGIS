@@ -1,0 +1,13 @@
+SandGIS v6.8z88 (23 Desember 2026)
+
+Logo pada kop peta (tab Layout, di bawah tombol Pilih logo):
+- Lebar dan Tinggi logo bisa diatur dengan slider.
+- "Kunci rasio asli": aktif = proporsi terjaga; mati = lebar dan tinggi bebas.
+- "Maksimalkan": logo dibesarkan selebar kop.
+- "Hapus latar otomatis": bisa dinyalakan atau dimatikan, dengan slider kepekaan.
+  File asli tidak diubah, jadi bisa dikembalikan kapan saja.
+- Tepi kosong (putih atau transparan) di sekeliling logo dipangkas otomatis.
+- Pengaturan logo ikut tersimpan di file proyek.
+
+Batasan: penghapus latar ditujukan untuk latar polos. Latar foto atau gradasi
+tidak akan bersih.
