@@ -1,0 +1,4 @@
+SandGIS v6.8z98
+- Geser peta dan zoom jauh lebih ringan, terutama di layar Retina (MacBook).
+- Trackpad: gulir dan cubit memperbesar peta secara halus. Roda mouse di Windows tetap seperti sebelumnya.
+- Kanvas layer dipotong seluas isinya, jadi memori turun saat banyak DXF tampil.
