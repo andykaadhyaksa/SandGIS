@@ -1,0 +1,6 @@
+SandGIS v6.8z96 (stabilisasi)
+- File baru yang diseret saat antrean jenis yang sama sedang dimuat ditolak dengan pesan, tidak lagi menimpa file yang sedang dibaca.
+- Antrean tiap jenis file berdiri sendiri (dulu antrean satu jenis bisa mengganggu tombol jenis lain).
+- Klik tombol muat dua kali saat antrean berjalan diabaikan, file tidak dimuat dobel.
+- Batal pada DXF mode besar menghentikan seluruh sisa antrean.
+- Nama di tampilan 3D dibatasi 300 agar tetap ringan.
