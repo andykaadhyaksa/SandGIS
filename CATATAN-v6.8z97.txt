@@ -1,0 +1,3 @@
+SandGIS v6.8z97
+- Menu ribbon di bawah topbar membentang sampai tepi kanan pada layar lebar (tiap grup dan tombolnya terbagi rata). Tampilan HP tidak berubah.
+- Termasuk semua perbaikan stabilisasi z96.
