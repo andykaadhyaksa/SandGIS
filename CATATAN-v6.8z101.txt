@@ -1,0 +1,11 @@
+SandGIS v6.8z101
+- Segmentasi sungai: profil elevasi dan penampang melintang kini bisa memakai SHP kontur, tidak harus TIF/DEMNAS.
+- Elevasi dihitung dari titik potong sungai dengan garis kontur. Kolom elevasi dikenali otomatis dan bisa diganti.
+- Kolom Elevasi di tabel segmen, unduhan Excel, dan ekspor RiverLoad ikut terisi dari kontur.
+- Titik hulu dan hilir tidak lagi menempel ke garis kontur.
+
+SandGIS v6.8z100
+- Zoom lebih halus, garis digambar di latar belakang, kursor mengenali sungai walau tertutup kontur.
+
+SandGIS v6.8z99
+- SHP garis besar dibaca di latar belakang, autosave lebih ringan, kontur baru tampil dengan tebal garis 1.
