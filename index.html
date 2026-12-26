@@ -46355,7 +46355,7 @@ var SGI_MAP = {
    Dasar sungai di bawah muka air TIDAK terekam DEM; RiverLoad mengestimasinya (Manning). */
 (function(){
   'use strict';
-  var VER = 'SandGIS v6.8z103';
+  var VER = 'SandGIS v6.8z104';
   function $(id){ return document.getElementById(id); }
   function ic(n){ try{ return window.sgIcon ? sgIcon(n) : ''; }catch(e){ return ''; } }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
@@ -46409,6 +46409,30 @@ var SGI_MAP = {
     return { x:ox, z:oz };
   }
 
+  /* Lebar, kedalaman dan kecepatan tiap segmen pada satu debit: Manning pada penampang yang diekspor,
+     rumus dan batasnya sama dengan RiverLoad supaya angkanya cocok. Hasil: rata-rata ditimbang panjang segmen. */
+  function luas(x, z, m, iT){
+    var n = z.length, a = iT, b = iT, i; while(a > 0 && z[a-1] < m) a--; while(b < n - 1 && z[b+1] < m) b++;
+    var xa = a > 0 ? x[a-1] + (m - z[a-1]) * (x[a] - x[a-1]) / (z[a] - z[a-1]) : x[0], xb = b < n - 1 ? x[b] + (m - z[b]) * (x[b+1] - x[b]) / (z[b+1] - z[b]) : x[n-1];
+    var A = 0, P = 0, px = xa, pz = m; for(i = a; i <= b + 1; i++){ var qx = i > b ? xb : x[i], qz = i > b ? m : z[i]; A += (qx - px) * (2 * m - pz - qz) / 2; P += Math.hypot(qx - px, qz - pz); px = qx; pz = qz; }
+    if(a === 0) P += Math.max(0, m - z[0]); if(b === n - 1) P += Math.max(0, m - z[n-1]);
+    return { A:A, B:xb - xa, R:P > 0 ? A / P : 0 };
+  }
+  function aliran(o, Q, n){
+    var pos = o.segments.map(function(g){ return g.slope; }).filter(function(v){ return v > 1e-5; }).sort(function(a, b){ return a - b; }), h = pos.length >> 1;
+    var Sm = o.river.mean_slope > 1e-5 ? o.river.mean_slope : pos.length ? (pos.length % 2 ? pos[h] : (pos[h-1] + pos[h]) / 2) : 0.001, L = 0, B = 0, D = 0, V = 0;
+    o.segments.forEach(function(g){
+      var s = g.section; if(!s || !s.z.every(function(v){ return v != null; })) return;
+      var x = s.offset_m, z = s.z, S = Math.min(0.2, g.slope > 1e-5 ? g.slope : Math.max(1e-5, Sm)), w = x[x.length - 1] - x[0], lim = Math.max(8, 0.1 * w), iT = -1, i;
+      for(i = 0; i < x.length; i++) if(Math.abs(x[i] - s.thalweg_offset_m) <= lim && (iT < 0 || z[i] < z[iT])) iT = i;
+      var lo = 0.002, hi = Math.max.apply(null, z) - z[iT] + 30, k; for(i = 0; i < 52; i++){ var m = (lo + hi) / 2; k = luas(x, z, z[iT] + m, iT); if(k.A > 0 && Math.pow(k.R, 2 / 3) * Math.sqrt(S) * k.A / n >= Q) hi = m; else lo = m; }
+      k = luas(x, z, z[iT] + (lo + hi) / 2, iT); var b = Math.max(0.3, k.B), l = g.length_m, a = Math.max(1e-4, k.A);
+      g.flow = { width_m:r(b, 3), depth_m:r(k.A / b, 4), velocity_ms:r(Q / a, 3) }; L += l; B += l * b; D += l * k.A / b; V += l * Q / a;
+    });
+    if(L > 0) o.river.flow = { discharge_m3s:Q, manning_n:n, width_m:r(B / L, 3), depth_m:r(D / L, 4), velocity_ms:r(V / L, 3) };
+    return o;
+  }
+
   function build(){
     var A = api(), d = data(), pi = A.PI(), meta = d.meta || {};
     var segs = A.SEGS().slice().sort(function(a, b){ return a.g0 - b.g0; });
@@ -46453,7 +46477,7 @@ var SGI_MAP = {
     var z0 = okP ? A.zAt(P, 0) : null, z1 = okP ? A.zAt(P, pi.total) : null;
     var hulu = pi.P[0], hilir = pi.P[pi.P.length - 1];
     var srcNames = []; try{ srcNames = P && P.kon ? P.srcs : (A.allSources() || []).map(function(s){ return s.name; }); }catch(e){}
-    return {
+    var hasil = {
       format:'riverseg', version:1, app:VER, created:new Date().toISOString(), crs:'EPSG:4326',
       river:{ name:riverName(), length_m:r(pi.total, 1), hulu:[r(hulu[0], 7), r(hulu[1], 7)], hilir:[r(hilir[0], 7), r(hilir[1], 7)],
               z_hulu:r(z0, 2), z_hilir:r(z1, 2), mean_slope:(z0 != null && z1 != null) ? r((z0 - z1) / pi.total, 6) : null },
@@ -46465,7 +46489,10 @@ var SGI_MAP = {
       segments:S,
       points:projectPoints(pi, OPT.maxOff)
     };
+    return qNow() > 0 ? aliran(hasil, qNow(), A.G.n) : hasil;
   }
+  function qNow(){ var G = api().G; return G.qh > 0 && G.qhFor === _sgtFeature ? G.qh : 0; }
+  function sig(v){ return v == null ? '-' : v.toLocaleString('id-ID', { maximumSignificantDigits:3 }); }
 
   function stamp(){ var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()); }
   function save(){
@@ -46506,6 +46533,8 @@ var SGI_MAP = {
       + '<div class="sgx-i" id="sgx-info"></div>'
       + '<div class="sgx-r"><span>Lebar potongan penampang (m)</span><input id="sgx-w" type="number" min="10" max="3000" step="10"></div>'
       + '<label class="sgx-r"><span>Lebar sungai (m), boleh kosong</span><input id="sgx-bed" type="number" min="0.1" max="2000" step="0.1"></label>'
+      + '<label class="sgx-r"><span>Debit sungai hulu (m³/s), boleh kosong</span><input id="sgx-q" type="number" min="0.001" step="any"></label>'
+      + '<div class="sgx-i" id="sgx-al" role="status" hidden></div>'
       + '<div class="sgx-r"><span>Titik maks. dari as sungai (m)</span><input id="sgx-off" type="number" min="5" max="5000" step="10"></div>'
       + '<button type="button" id="sgx-btn">' + ic('download') + '<span>Simpan file .riverseg</span></button>'
       + '<div class="sgx-s" id="sgx-st"></div>'
@@ -46524,6 +46553,9 @@ var SGI_MAP = {
     var wi = $('sgx-w'), oi = $('sgx-off');
     if(wi && document.activeElement !== wi) wi.value = OPT.width;
     if(oi && document.activeElement !== oi) oi.value = OPT.maxOff;
+    var qi = $('sgx-q'), al = $('sgx-al'); if(qi && document.activeElement !== qi) qi.value = qNow() || '';
+    if(al){ var fl = null; if(qNow() > 0 && dem) try{ fl = build().river.flow; }catch(e){ console.warn('[riverseg]', e); }
+      al.hidden = !fl; al.innerHTML = fl ? 'Rata-rata pada debit ' + sig(fl.discharge_m3s) + ' m³/s: <b>lebar ' + sig(fl.width_m) + ' m, kedalaman ' + sig(fl.depth_m) + ' m, kecepatan ' + sig(fl.velocity_ms) + ' m/s</b>. Perkiraan Manning, n ' + sig(fl.manning_n) + '.' : ''; }
     var KF = A.kontur ? A.kontur() : null, manual = A.G.bed > 0 && A.G.bedFor === _sgtFeature, bw = A.bedAt ? A.bedAt(pi.total / 2) : null, bi = $('sgx-bed');
     if(bi && document.activeElement !== bi){ bi.value = manual ? A.G.bed : ''; bi.placeholder = !manual && bw > 0 ? num(bw, 1) : ''; }
     $('sgx-info').innerHTML = num(pi.total, 0) + ' m · ' + segs.length + ' segmen · ' + pts + ' titik dalam ' + num(OPT.maxOff, 0) + ' m dari as<br>'
@@ -46536,6 +46568,7 @@ var SGI_MAP = {
     ['sgtApplyArah', 'sgtClearResult', 'sgtReset', 'sgtAnalyzePoints'].forEach(wrap);
     document.addEventListener('input', function(e){ if(e.target && e.target.id === 'sgx-off'){ var v = parseFloat(e.target.value); if(isFinite(v) && v >= 5){ OPT.maxOff = v; refresh(); } } });
     document.addEventListener('change', function(e){ if(e.target && e.target.id === 'sgx-w'){ var v = parseFloat(e.target.value); if(isFinite(v) && v >= 10) OPT.width = Math.min(3000, v); } });
+    document.addEventListener('change', function(e){ if(e.target && e.target.id === 'sgx-q'){ var v = parseFloat(e.target.value), G = api().G; G.qh = v > 0 ? Math.min(1e5, v) : null; G.qhFor = _sgtFeature; try{ window.sgtSaveState && sgtSaveState(); }catch(x){} refresh(); } });
     document.addEventListener('change', function(e){ if(e.target && e.target.id === 'sgx-bed'){ var v = parseFloat(e.target.value), G = api().G; G.bed = v > 0 ? Math.min(2000, v) : null; G.bedFor = _sgtFeature; try{ if(_sgtLastData) sgtRenderResult(_sgtLastData); }catch(x){} refresh(); } });
     refresh();
   }
@@ -46552,11 +46585,12 @@ var SGI_MAP = {
   'use strict';
   var KEY = 'sg_seg_state_v1';
   function store(){ try{ return window.sgSafeStorage || localStorage; }catch(e){ return null; } }
+  window.sgtSaveState = saveState;
   function saveState(){
     try{
       if(!_sgtHulu || !_sgtHilir) return;
       var st = { v:1, hulu:_sgtHulu, hilir:_sgtHilir, metode:_sgtMetode, arah:_sgtArah,
-        nilai:(document.getElementById('sgt-nilai') || {}).value, lebar:(document.getElementById('sgt-lebar') || {}).value, bed:window.__sgp && __sgp.bedFor === _sgtFeature ? __sgp.bed : null, done:!!_sgtLastData, t:Date.now() };
+        nilai:(document.getElementById('sgt-nilai') || {}).value, lebar:(document.getElementById('sgt-lebar') || {}).value, bed:window.__sgp && __sgp.bedFor === _sgtFeature ? __sgp.bed : null, qh:window.__sgp && __sgp.qhFor === _sgtFeature ? __sgp.qh : null, done:!!_sgtLastData, t:Date.now() };
       localStorage.setItem(KEY, JSON.stringify(st));
     }catch(e){}
   }
@@ -46593,6 +46627,7 @@ var SGI_MAP = {
     var n = document.getElementById('sgt-nilai'); if(n && st.nilai != null && st.nilai !== '') n.value = st.nilai;
     var w = document.getElementById('sgt-lebar'); if(w && st.lebar != null && st.lebar !== '') w.value = st.lebar;
     if(window.__sgp && st.bed > 0){ __sgp.bed = st.bed; __sgp.bedFor = _sgtFeature; }
+    if(window.__sgp && st.qh > 0){ __sgp.qh = st.qh; __sgp.qhFor = _sgtFeature; }
     if(st.arah) _arah(st.arah);
     if(typeof sgtReady === 'function') sgtReady();
     if(st.done){ try{ sgtHitung(); }catch(e){} }
