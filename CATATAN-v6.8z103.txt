@@ -1,0 +1,37 @@
+SandGIS v6.8z103
+Segmentasi sungai tanpa DEM, hanya dengan SHP kontur
+- File .riverseg memuat kemiringan dan penampang untuk semua segmen. Sisi tebing yang tidak dipotong kontur diperkirakan dari kontur terdekat dan ditandai di dalam file.
+- Dasar penampang selalu di as sungai. Sebelumnya bisa bergeser bila garis sungai dan kontur di peta tidak pas.
+- Bentuk lembah melengkung, sehingga lebar dan kedalaman basah lebih dekat ke hasil DEMNAS.
+- Isian baru "Lebar sungai (m)" di kartu Ekspor ke RiverLoad. Bila SHP area sungai (SUNGAI_AR) dibuka, lebarnya terisi otomatis.
+- Kolom elevasi VALKNT dari peta RBI dikenali otomatis, juga untuk interval 12,5 m.
+- Ada peringatan bila titik hulu lebih rendah dari titik hilir.
+- Penyusunan file jauh lebih cepat pada SHP kontur besar.
+
+SandGIS v6.8z102
+Lebih ringan
+- SHP, KML/KMZ, DXF, TIF/DEMNAS, foto drone, gambar, Excel/CSV, dan file proyek dibaca di latar belakang, peta tetap bisa digeser selama menunggu.
+- Poligon dan titik dalam jumlah besar digambar dengan cara yang sama seperti kontur, jadi zoom dan geser tetap halus.
+- Ortofoto TIF berkompresi JPEG dan DEM berkompresi Deflate dibuka lebih cepat.
+- Unggah Excel/CSV di atas 1.000 titik menjadi satu layer titik, lengkap dengan tabel atribut dan legenda.
+Lebih banyak yang terbaca
+- SHP tanpa .dbf kini tampil (sebelumnya tertulis berhasil padahal kosong), juga yang ada di dalam ZIP.
+- ZIP berisi SHP bernama sama di folder berbeda dibaca semuanya.
+- Huruf beraksen di tabel atribut mengikuti .cpg, atau dikenali dari isinya.
+- KML dengan MultiGeometry dibaca seluruh bagiannya, sebelumnya hanya bagian pertama.
+- SHP yang gagal atau berkasnya terpotong disebutkan namanya.
+- Pola arsir pada poligon dalam jumlah besar kini tampil.
+Cadangan
+- Bila pembaca cepat tidak cocok dengan suatu file, SandGIS otomatis memakai pembaca lama.
+
+SandGIS v6.8z101
+- Segmentasi sungai: profil elevasi dan penampang melintang kini bisa memakai SHP kontur, tidak harus TIF/DEMNAS.
+- Elevasi dihitung dari titik potong sungai dengan garis kontur. Kolom elevasi dikenali otomatis dan bisa diganti.
+- Kolom Elevasi di tabel segmen, unduhan Excel, dan ekspor RiverLoad ikut terisi dari kontur.
+- Titik hulu dan hilir tidak lagi menempel ke garis kontur.
+
+SandGIS v6.8z100
+- Zoom lebih halus, garis digambar di latar belakang, kursor mengenali sungai walau tertutup kontur.
+
+SandGIS v6.8z99
+- SHP garis besar dibaca di latar belakang, autosave lebih ringan, kontur baru tampil dengan tebal garis 1.
