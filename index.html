@@ -100,8 +100,8 @@
     function spawn() {
       if (!url) {
         var src = 'var f=(' + fn.toString() + ');var tr=' + transferables.toString() + ';' +
-          'onmessage=function(e){var m=e.data;try{var r=f.apply(null,m.a);postMessage({id:m.id,r:r},tr(r));}' +
-          'catch(x){postMessage({id:m.id,e:String(x&&x.message||x)});}};';
+          'onmessage=function(e){var m=e.data;function no(x){postMessage({id:m.id,e:String(x&&x.message||x)});}try{Promise.resolve(f.apply(null,m.a)).then(function(r){postMessage({id:m.id,r:r},tr(r));}).catch(no);}' +
+          'catch(x){no(x);}};';
         url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       }
       var w = { w: new Worker(url), job: null };
@@ -455,10 +455,11 @@ L.TileLayer.addInitHook(function () {
 })();
 </script>
 <script id="sg-heavy-lines">
-/* Layer garis berat (kontur RBI, sungai, jalan). Bawaan Leaflet menyimpan tiap titik sebagai objek dan memproyeksikan
-   semuanya di setiap zoom. Di sini koordinat disimpan padat (typed array), hanya garis di dalam layar yang digambar,
-   titik yang jatuh di piksel yang sama dilewati, dan penggambaran dicicil per frame sehingga peta tetap merespons.
-   Tiap fitur tetap L.Polyline: popup, klik, edit geometri, tabel atribut, dan ekspor memakai jalur yang sama. */
+/* Layer vektor berat (kontur, sungai, tutupan lahan, titik sebaran). Bawaan Leaflet menyimpan tiap titik sebagai objek dan
+   memproyeksikan semuanya di setiap zoom. Di sini koordinat disimpan padat (typed array), hanya objek di dalam layar yang
+   digambar, titik yang jatuh di piksel yang sama dilewati, dan penggambaran berjalan di worker sehingga peta tetap merespons.
+   Tiap fitur tetap L.Polyline, L.Polygon, atau L.CircleMarker: popup, klik, edit geometri, tabel atribut, dan ekspor memakai
+   jalur yang sama. */
 (function(){
   if(!window.L || !L.Canvas) return;
   var MIN_FEAT = 1500, MIN_VERT = 40000, SLICE = 9, PAD = 0.3, seq = 0, REG = {}, HOLD = [];
@@ -466,52 +467,70 @@ L.TileLayer.addInitHook(function () {
   function mercY(lat){ var s = Math.sin(Math.max(-85.0511287798, Math.min(85.0511287798, lat)) * D); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); }
 
   /* ── Simpanan koordinat ──
-     fp[i]..fp[i+1] = bagian milik fitur i, pp[p]..pp[p+1] = titik milik bagian p. Isinya tidak pernah diubah;
-     geometri yang diedit mendapat simpanan baru, jadi rujukan lama (autosave yang tertunda) tetap benar. */
-  function Store(d){
-    this.n = d.n; this.multi = d.multi; this.fp = d.fp; this.pp = d.pp; this.xy = d.xy; this.z = d.z || null;
-    this.uid = d.uid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (++seq));
-    this.my = d.my || null; this.bb = d.bb || null;
-    if(!this.my){ var n = this.xy.length / 2, m = this.my = new Float64Array(n); for(var i = 0; i < n; i++) m[i] = mercY(this.xy[2 * i + 1]); }
-    if(!this.bb){
-      var bb = this.bb = new Float64Array(this.n * 4), xy = this.xy;
-      for(var f = 0; f < this.n; f++){
-        var a = 1e9, b = 1e9, c = -1e9, e = -1e9;
-        for(var j = this.pp[this.fp[f]], q = this.pp[this.fp[f + 1]]; j < q; j++){ var x = xy[2 * j], y = xy[2 * j + 1]; if(x < a) a = x; if(x > c) c = x; if(y < b) b = y; if(y > e) e = y; }
-        bb[4 * f] = a; bb[4 * f + 1] = b; bb[4 * f + 2] = c; bb[4 * f + 3] = e;
-      }
+     multi[i] = jenis geometri fitur i (urutan TY). fp[i]..fp[i+1] = bagian milik fitur i, pp[p]..pp[p+1] = titik milik
+     bagian p. ho[p] = 1 bila cincin p adalah lubang dari poligon sebelumnya. Isinya tidak pernah diubah; geometri yang
+     diedit mendapat simpanan baru, jadi rujukan lama (autosave yang tertunda) tetap benar. */
+  var TY = ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon', 'Point'];
+  /* lintang Mercator tiap titik dan kotak batas tiap fitur */
+  function extent(d){
+    var xy = d.xy, N = xy.length / 2, my = d.my = new Float64Array(N), bb = d.bb = new Float64Array(d.n * 4), i, f, j, q, x, y;
+    for(i = 0; i < N; i++) my[i] = mercY(xy[2 * i + 1]);
+    for(f = 0; f < d.n; f++){
+      var a = 1e9, b = 1e9, c = -1e9, e = -1e9;
+      for(j = d.pp[d.fp[f]], q = d.pp[d.fp[f + 1]]; j < q; j++){ x = xy[2 * j]; y = xy[2 * j + 1]; if(x < a) a = x; if(x > c) c = x; if(y < b) b = y; if(y > e) e = y; }
+      bb[4 * f] = a; bb[4 * f + 1] = b; bb[4 * f + 2] = c; bb[4 * f + 3] = e;
     }
+    return d;
+  }
+  function Store(d){
+    this.n = d.n; this.multi = d.multi; this.fp = d.fp; this.pp = d.pp; this.xy = d.xy; this.z = d.z || null; this.ho = d.ho || null;
+    this.uid = d.uid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (++seq));
+    if(!d.my || !d.bb) extent(d); this.my = d.my; this.bb = d.bb;
     var bm = this.bm = new Float64Array(this.n * 4);
     for(var k = 0; k < this.n; k++){ var o = 4 * k, B = this.bb; bm[o] = (B[o] + 180) / 360; bm[o + 2] = (B[o + 2] + 180) / 360; bm[o + 1] = mercY(B[o + 3]); bm[o + 3] = mercY(B[o + 1]); }
     REG[this.uid] = typeof WeakRef === 'function' ? new WeakRef(this) : { deref: function(s){ return function(){ return s; }; }(this) };
   }
   Store.prototype.coords = function(i){
-    var s = this, xy = s.xy, z = s.z;
+    var s = this, xy = s.xy, z = s.z, t = s.multi[i], a = s.fp[i], e = s.fp[i + 1], r = [], p;
     function part(p){ var o = [], j = s.pp[p], q = s.pp[p + 1]; for(; j < q; j++) o.push(z && z[j] === z[j] ? [xy[2 * j], xy[2 * j + 1], z[j]] : [xy[2 * j], xy[2 * j + 1]]); return o; }
-    if(!s.multi[i]) return part(s.fp[i]);
-    var r = []; for(var p = s.fp[i]; p < s.fp[i + 1]; p++) r.push(part(p)); return r;
+    if(!t) return part(a);
+    if(t === 4) return part(a)[0] || [];
+    for(p = a; p < e; p++) if(t === 3){ if(p === a || !s.ho[p]) r.push([]); r[r.length - 1].push(part(p)); } else r.push(part(p));
+    return r;
   };
+  /* daftar bagian (garis atau cincin) sebuah geometri; h diisi penanda lubang */
+  function parts(g, h){
+    var c = g.coordinates || [], r;
+    if(g.type === 'Point') return c.length ? [[c]] : [];
+    if(g.type === 'LineString') return [c];
+    if(g.type !== 'MultiPolygon') return c;
+    r = []; c.forEach(function(q){ q.forEach(function(a, k){ r.push(a); if(h) h.push(k ? 1 : 0); }); }); return r;
+  }
   Store.prototype.same = function(i, g){
-    var s = this, xy = s.xy, z = s.z, c = g.coordinates;
-    if(!c || (g.type === 'MultiLineString') !== !!s.multi[i]) return false;
-    var P = s.multi[i] ? c : [c], p0 = s.fp[i]; if(P.length !== s.fp[i + 1] - p0) return false;
+    var s = this, xy = s.xy, z = s.z;
+    if(!g.coordinates || g.type !== TY[s.multi[i]]) return false;
+    var h = [], P = parts(g, h), p0 = s.fp[i]; if(P.length !== s.fp[i + 1] - p0) return false;
     for(var k = 0; k < P.length; k++){
-      var a = P[k], j = s.pp[p0 + k], n = s.pp[p0 + k + 1] - j; if(!a || a.length !== n) return false;
+      var a = P[k], j = s.pp[p0 + k], n = s.pp[p0 + k + 1] - j; if(!a || a.length !== n || (h.length && h[k] !== s.ho[p0 + k])) return false;
       for(var v = 0; v < n; v++, j++){ var q = a[v]; if(q[0] !== xy[2 * j] || q[1] !== xy[2 * j + 1]) return false; if(z ? (z[j] === z[j] ? q[2] !== z[j] : q.length > 2) : q.length > 2) return false; }
     }
     return true;
   };
   Store.prototype.json = function(i){
-    var s = this, xy = s.xy, z = s.z, o = '{"type":"' + (s.multi[i] ? 'Multi' : '') + 'LineString","coordinates":' + (s.multi[i] ? '[' : '');
-    for(var p = s.fp[i]; p < s.fp[i + 1]; p++){
-      if(p > s.fp[i]) o += ','; o += '[';
-      for(var j = s.pp[p], j0 = j, q = s.pp[p + 1]; j < q; j++) o += (j > j0 ? ',[' : '[') + xy[2 * j] + ',' + xy[2 * j + 1] + (z && z[j] === z[j] ? ',' + z[j] + ']' : ']');
+    var s = this, xy = s.xy, z = s.z, t = s.multi[i], a = s.fp[i], e = s.fp[i + 1], o = '{"type":"' + TY[t] + '","coordinates":' + (t && t < 4 ? '[' : '');
+    function pt(j){ return '[' + xy[2 * j] + ',' + xy[2 * j + 1] + (z && z[j] === z[j] ? ',' + z[j] + ']' : ']'); }
+    if(t === 4) return o + (e > a ? pt(s.pp[a]) : '[]') + '}';
+    for(var p = a; p < e; p++){
+      var hole = t === 3 && p > a && s.ho[p];
+      if(p > a) o += t === 3 && !hole ? '],' : ','; if(t === 3 && !hole) o += '[';
+      o += '[';
+      for(var j = s.pp[p], j0 = j, q = s.pp[p + 1]; j < q; j++) o += (j > j0 ? ',' : '') + pt(j);
       o += ']';
     }
-    return o + (s.multi[i] ? ']}' : '}');
+    return o + (t === 3 && e > a ? ']' : '') + (t ? ']}' : '}');
   };
 
-  function isLine(g){ return !!g && (g.type === 'LineString' || g.type === 'MultiLineString'); }
+  function known(g){ return !!g && TY.indexOf(g.type) > -1; }
   function isLazy(g){ var d = Object.getOwnPropertyDescriptor(g, 'coordinates'); return !!(d && d.get); }
   function tie(g, s, i){
     Object.defineProperty(g, '_sgS', { value: s, writable: true, configurable: true, enumerable: false });
@@ -520,34 +539,34 @@ L.TileLayer.addInitHook(function () {
   }
   /* geometri GeoJSON biasa; daftar koordinatnya baru dibuat saat ada fitur yang membacanya */
   function lazy(s, i){
-    var g = { type: s.multi[i] ? 'MultiLineString' : 'LineString' };
+    var g = { type: TY[s.multi[i]] };
     function set(v){ Object.defineProperty(g, 'coordinates', { value: v, writable: true, configurable: true, enumerable: true }); }
     Object.defineProperty(g, 'coordinates', { configurable: true, enumerable: true, get: function(){ var c = s.coords(i); set(c); return c; }, set: set });
     return tie(g, s, i);
   }
   function clean(g){ return !!g._sgS && (isLazy(g) || g._sgS.same(g._sgI, g)); }
 
-  function build(gs){
-    var np = 0, nv = 0, hasZ = false, n = gs.length, i, k, v;
-    gs.forEach(function(g){ var P = g.type === 'LineString' ? [g.coordinates] : g.coordinates; np += P.length; P.forEach(function(a){ nv += a.length; if(a.length && a[0].length > 2) hasZ = true; }); });
-    var d = { n: n, multi: new Uint8Array(n), fp: new Uint32Array(n + 1), pp: new Uint32Array(np + 1), xy: new Float64Array(nv * 2), z: hasZ ? new Float64Array(nv).fill(NaN) : null }, p = 0, j = 0;
+  /* daftar geometri GeoJSON → larik padat; juga dijalankan di worker (packSrc) */
+  function pack(gs){
+    var np = 0, nv = 0, hasZ = false, n = gs.length, i, k, v, H = [], A = gs.map(function(g){ var h = [], P = parts(g, h); H.push(h); np += P.length; P.forEach(function(a){ nv += a.length; for(var q = 0; !hasZ && q < a.length; q++) hasZ = a[q].length > 2; }); return P; });
+    var d = { n: n, multi: new Uint8Array(n), fp: new Uint32Array(n + 1), pp: new Uint32Array(np + 1), ho: new Uint8Array(np), xy: new Float64Array(nv * 2), z: hasZ ? new Float64Array(nv).fill(NaN) : null }, p = 0, j = 0;
     for(i = 0; i < n; i++){
-      var g = gs[i], P = g.type === 'LineString' ? [g.coordinates] : g.coordinates; d.multi[i] = g.type === 'LineString' ? 0 : 1; d.fp[i] = p;
-      for(k = 0; k < P.length; k++){ d.pp[p++] = j; var a = P[k]; for(v = 0; v < a.length; v++, j++){ d.xy[2 * j] = +a[v][0]; d.xy[2 * j + 1] = +a[v][1]; if(hasZ && typeof a[v][2] === 'number') d.z[j] = a[v][2]; } }
+      var P = A[i]; d.multi[i] = TY.indexOf(gs[i].type); d.fp[i] = p;
+      for(k = 0; k < P.length; k++){ if(H[i][k]) d.ho[p] = 1; d.pp[p++] = j; var a = P[k]; for(v = 0; v < a.length; v++, j++){ d.xy[2 * j] = +a[v][0]; d.xy[2 * j + 1] = +a[v][1]; if(hasZ && typeof a[v][2] === 'number') d.z[j] = a[v][2]; } }
     }
-    d.fp[n] = p; d.pp[p] = j;
-    var s = new Store(d); for(i = 0; i < n; i++) tie(gs[i], s, i); return s;
+    d.fp[n] = p; d.pp[p] = j; return extent(d);
   }
+  function build(gs){ var s = new Store(pack(gs)); for(var i = 0; i < s.n; i++) tie(gs[i], s, i); return s; }
   function ensure(feats){ var bad = []; feats.forEach(function(f){ var g = f && f.geometry; if(g && !clean(g)) bad.push(g); }); if(bad.length) build(bad); }
 
   function heavy(feats){
     if(!feats || !feats.length || window.__sgNoHeavy) return false;
     var nv = 0, ln = 0, i, g;
-    for(i = 0; i < feats.length; i++){ g = feats[i] && feats[i].geometry; if(!g) continue; if(!isLine(g)) return false; ln++; }
+    for(i = 0; i < feats.length; i++){ g = feats[i] && feats[i].geometry; if(!g) continue; if(!known(g)) return false; ln++; }
     if(ln > MIN_FEAT) return true;
     for(i = 0; i < feats.length; i++){ g = feats[i] && feats[i].geometry; if(!g) continue;
       if(g._sgS && isLazy(g)) nv += g._sgS.pp[g._sgS.fp[g._sgI + 1]] - g._sgS.pp[g._sgS.fp[g._sgI]];
-      else if(g.type === 'LineString') nv += (g.coordinates || []).length; else (g.coordinates || []).forEach(function(a){ nv += a.length; });
+      else parts(g).forEach(function(a){ nv += a.length; });
       if(nv > MIN_VERT) return true; }
     return false;
   }
@@ -563,31 +582,62 @@ L.TileLayer.addInitHook(function () {
     return a <= c ? L.latLngBounds([b, a], [e, c]) : L.latLngBounds([]);
   };
 
-  /* ── Satu fitur garis ── */
-  var Line = L.Polyline.extend({
-    initialize: function(s, i, o){ L.setOptions(this, o); this._s = s; this._i = i; this._parts = []; this._rings = []; },
-    _reset: function(){}, _project: function(){}, _update: function(){}, _updateBounds: function(){}, _updatePath: function(){},
-    setLatLngs: function(l){ this._latlngs = l; return this.redraw(); },
-    addLatLng: function(l, r){ r = r || (L.LineUtil.isFlat(this._latlngs) ? this._latlngs : this._latlngs[0]); r.push(L.latLng(l)); return this.setLatLngs(this._latlngs); },
-    _containsPoint: function(p){ var r = this._renderer; return !!r && !!r._sgPick && r._sgPick(p, this) === this; }
-  });
-  Object.defineProperties(Line.prototype, {
-    _latlngs: {
-      get: function(){
-        if(this._ll) return this._ll; var s = this._s, i = this._i, r = [];
-        for(var p = s.fp[i]; p < s.fp[i + 1]; p++){ var a = []; for(var j = s.pp[p]; j < s.pp[p + 1]; j++) a.push(L.latLng(s.xy[2 * j + 1], s.xy[2 * j])); r.push(a); }
-        return (this._ll = s.multi[i] ? r : r[0] || []);
-      },
-      set: function(v){
-        var c = L.GeoJSON.latLngsToCoords, flat = !v.length || L.LineUtil.isFlat(v); v = flat ? v.map(function(q){ return L.latLng(q); }) : v.map(function(a){ return a.map(function(q){ return L.latLng(q); }); });
-        this._s = build([{ type: flat ? 'LineString' : 'MultiLineString', coordinates: flat ? c(v, 0) : c(v, 1) }]); this._i = 0; this._ll = v;
-      }
-    },
+  /* ── Satu fitur: garis, poligon, atau titik ──
+     Popup dan penangan klik baru dipasang saat fitur itu pertama kali disentuh kursor, sehingga membuka puluhan ribu
+     fitur tidak perlu membuat puluhan ribu popup. */
+  function wake(y){ var f = y._sgOn; if(f){ y._sgOn = null; f(y.feature, y); } }
+  function mix(K){
+    var P = K.prototype;
+    return {
+      initialize: function(s, i, o){ L.setOptions(this, o); this._s = s; this._i = i; this._parts = []; this._rings = []; if(o && o.radius) this._radius = o.radius; },
+      _reset: function(){}, _project: function(){}, _update: function(){}, _updateBounds: function(){}, _updatePath: function(){},
+      _containsPoint: function(p){ var r = this._renderer; return !!r && !!r._sgPick && r._sgPick(p, this) === this; },
+      listens: function(t){ if(this._sgOn && t !== 'add' && t !== 'remove') wake(this); return P.listens.apply(this, arguments); },
+      openPopup: function(){ wake(this); return P.openPopup.apply(this, arguments); },
+      getPopup: function(){ wake(this); return P.getPopup.apply(this, arguments); }
+    };
+  }
+  function ringsOf(y){ var s = y._s, r = []; for(var p = s.fp[y._i]; p < s.fp[y._i + 1]; p++){ var a = []; for(var j = s.pp[p]; j < s.pp[p + 1]; j++) a.push(L.latLng(s.xy[2 * j + 1], s.xy[2 * j])); r.push(a); } return r; }
+  function toLL(v){ return v.lat === undefined && Array.isArray(v) && typeof v[0] !== 'number' ? v.map(toLL) : L.latLng(v); }
+  var BB = {
     _bounds: { get: function(){ var o = 4 * this._i, b = this._s.bb; return b[o] <= b[o + 2] ? L.latLngBounds([b[o + 1], b[o]], [b[o + 3], b[o + 2]]) : L.latLngBounds([]); }, set: function(){} },
     _pxBounds: { get: function(){ var b = this._bounds, m = this._map; return m && b.isValid() ? L.bounds(m.latLngToLayerPoint(b.getNorthWest()), m.latLngToLayerPoint(b.getSouthEast())) : null; }, set: function(){} }
+  };
+  var SETLL = {
+    setLatLngs: function(l){ this._latlngs = l; return this.redraw(); },
+    addLatLng: function(l, r){ r = r || this._defaultShape(); r.push(L.latLng(l)); return this.setLatLngs(this._latlngs); }
+  };
+  var Line = L.Polyline.extend(mix(L.Polyline)).extend(SETLL), Poly = L.Polygon.extend(mix(L.Polygon)).extend(SETLL), Dot = L.CircleMarker.extend(mix(L.CircleMarker));
+  Object.defineProperties(Line.prototype, BB);
+  Object.defineProperties(Poly.prototype, BB);
+  Object.defineProperties(Dot.prototype, BB);
+  Object.defineProperty(Line.prototype, '_latlngs', {
+    get: function(){ if(this._ll) return this._ll; var r = ringsOf(this); return (this._ll = this._s.multi[this._i] ? r : r[0] || []); },
+    set: function(v){
+      var c = L.GeoJSON.latLngsToCoords, flat = !v.length || L.LineUtil.isFlat(v); v = toLL(v);
+      this._s = build([{ type: flat ? 'LineString' : 'MultiLineString', coordinates: flat ? c(v, 0) : c(v, 1) }]); this._i = 0; this._ll = v;
+    }
+  });
+  Object.defineProperty(Poly.prototype, '_latlngs', {
+    get: function(){
+      if(this._ll) return this._ll; var s = this._s, a = s.fp[this._i], r = ringsOf(this), o = [];
+      r.forEach(function(q){ if(q.length > 2 && q[0].equals(q[q.length - 1])) q.pop(); });
+      if(s.multi[this._i] === 3) r.forEach(function(q, k){ if(!k || !s.ho[a + k]) o.push([]); o[o.length - 1].push(q); }); else o = r;
+      return (this._ll = o);
+    },
+    set: function(v){
+      var c = L.GeoJSON.latLngsToCoords; v = toLL(v); if(!v.length || L.LineUtil.isFlat(v)) v = [v]; var one = L.LineUtil.isFlat(v[0]);
+      this._s = build([{ type: one ? 'Polygon' : 'MultiPolygon', coordinates: c(v, one ? 1 : 2, true) }]); this._i = 0; this._ll = v;
+    }
+  });
+  Object.defineProperty(Dot.prototype, '_latlng', {
+    get: function(){ var s = this._s, j = s.pp[s.fp[this._i]]; return this._ll || (this._ll = L.latLng(s.xy[2 * j + 1], s.xy[2 * j])); },
+    set: function(v){ v = L.latLng(v); this._s = build([{ type: 'Point', coordinates: [v.lng, v.lat] }]); this._i = 0; this._ll = v; }
   });
 
-  function styleKey(o){ return o.color + '|' + o.weight + '|' + o.opacity + '|' + (o._dashArray || '') + '|' + o.lineCap + '|' + o.lineJoin; }
+  /* ruang yang dibutuhkan gaya di luar koordinatnya: setengah tebal garis, atau jari-jari titik */
+  function reach(o){ return o.radius ? o.radius + (o.weight || 0) : o.weight || 0; }
+  function styleKey(o){ return o.color + '|' + o.weight + '|' + o.opacity + '|' + (o._dashArray || '') + '|' + o.lineCap + '|' + o.lineJoin + '|' + (o.fill ? o.fillColor + '|' + o.fillOpacity : '') + '|' + (o.radius || ''); }
   function useStyle(c, o){ c.globalAlpha = o.opacity == null ? 1 : o.opacity; c.strokeStyle = o.color; c.lineWidth = o.weight; c.lineCap = o.weight < 2 ? 'butt' : o.lineCap || 'round'; c.lineJoin = o.weight < 2 ? 'bevel' : o.lineJoin || 'round'; if(c.setLineDash) c.setLineDash(o._dashArray || []); }
 
   /* Tambahkan satu fitur ke path aktif. S = lebar dunia (px), ox/oy = asal kanvas, w/h = ukuran kanvas. Hasil: jumlah ruas. */
@@ -613,6 +663,64 @@ L.TileLayer.addInitHook(function () {
     return n;
   }
 
+  /* Satu poligon sebagai path utuh. Bagian di luar layar diringkas tanpa mengubah isi yang terlihat: deretan titik yang
+     semuanya berada di sisi luar yang sama cukup diwakili titik terakhirnya. */
+  function ring(c, s, i, S, ox, oy, w, h, e){
+    var xy = s.xy, my = s.my, kx = S / 360, cx = S / 2 - ox, n = 0, o = 4 * i, bm = s.bm, x0 = -e, y0 = -e, x1 = w + e, y1 = h + e;
+    var inside = bm[o] * S - ox >= x0 && bm[o + 2] * S - ox <= x1 && bm[o + 1] * S - oy >= y0 && bm[o + 3] * S - oy <= y1;
+    for(var p = s.fp[i]; p < s.fp[i + 1]; p++){
+      var j = s.pp[p], q = s.pp[p + 1] - 1; if(q - j < 2) continue;
+      var lx = xy[2 * j] * kx + cx, ly = my[j] * S - oy, x, y, dx, dy, k, acc = 0, hx = 0, hy = 0, held = false;
+      c.moveTo(lx, ly);
+      if(!inside) acc = (lx < x0 ? 1 : lx > x1 ? 2 : 0) | (ly < y0 ? 4 : ly > y1 ? 8 : 0);
+      for(j++; j <= q; j++){
+        x = xy[2 * j] * kx + cx; y = my[j] * S - oy;
+        if(!inside){
+          k = (x < x0 ? 1 : x > x1 ? 2 : 0) | (y < y0 ? 4 : y > y1 ? 8 : 0);
+          if(acc & k){ acc &= k; hx = x; hy = y; held = true; if(j < q) continue; }
+          else { if(held){ c.lineTo(hx, hy); lx = hx; ly = hy; held = false; n++; } acc = k; }
+        }
+        dx = x - lx; dy = y - ly; if(dx * dx + dy * dy < 1.1 && j < q) continue;
+        c.lineTo(x, y); lx = x; ly = y; n++;
+      }
+      c.closePath();
+    }
+    return n;
+  }
+  function board(w, h){ if(typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  /* Warna isi; pola arsir memakai nama yang sama dengan _fillPatternUrl */
+  function ink(c, o, ox, oy, r){
+    var m = /^url\(#rlpat-(.+)-([^-]+)\)$/.exec(o.fillColor || ''); if(!m) return o.fillColor || o.color;
+    var P = ink.c || (ink.c = {}), k = m[0] + r, t = P[k];
+    if(!t){
+      var N = Math.max(1, Math.round(8 * r)), b = board(N, N), g = b.getContext('2d'), col = /^[0-9a-f]{3,8}$/i.test(m[2]) ? '#' + m[2] : m[2]; g.scale(N / 8, N / 8); g.strokeStyle = g.fillStyle = col; g.lineWidth = 1.3; g.beginPath();
+      if(m[1] === 'dots'){ g.arc(4, 4, 1.2, 0, 7); g.fill(); }
+      else { if(m[1] === 'hatch-diagonal'){ g.moveTo(-1, 9); g.lineTo(9, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(7, 9); g.lineTo(9, 7); } if(m[1] === 'hatch-cross' || m[1] === 'hatch-horizontal'){ g.moveTo(0, 4); g.lineTo(8, 4); } if(m[1] === 'hatch-cross' || m[1] === 'hatch-vertical'){ g.moveTo(4, 0); g.lineTo(4, 8); } g.stroke(); }
+      t = P[k] = { p: c.createPattern(b, 'repeat'), s: 8 / N };
+    }
+    t.p.setTransform(new DOMMatrix([t.s, 0, 0, t.s, -(ox % 8), -(oy % 8)])); return t.p;
+  }
+  /* Titik dicap dari gambar kecil yang dibuat sekali per gaya */
+  function stamp(o, r){
+    if(stamp.o === o && stamp.r === r) return stamp.v; stamp.o = o; stamp.r = r;
+    var P = stamp.c || (stamp.c = {}), k = [r, o.radius, o.weight, o.color, o.opacity, o.fill, o.fillColor, o.fillOpacity, o.stroke].join('|'); if(P[k]) return (stamp.v = P[k]);
+    var R = Math.ceil(o.radius + (o.weight || 0)) + 1, b = board(Math.ceil(2 * R * r), Math.ceil(2 * R * r)), g = b.getContext('2d'); g.scale(r, r); g.beginPath(); g.arc(R, R, o.radius, 0, 7);
+    if(o.fill){ g.globalAlpha = o.fillOpacity == null ? 0.2 : o.fillOpacity; g.fillStyle = o.fillColor || o.color; g.fill(); }
+    if(o.stroke !== false && o.weight){ g.globalAlpha = o.opacity == null ? 1 : o.opacity; g.strokeStyle = o.color; g.lineWidth = o.weight; g.stroke(); }
+    return (stamp.v = P[k] = { b: b, R: R });
+  }
+  /* Gambar satu poligon atau titik; garis tetap lewat trace() supaya bisa digabung per gaya */
+  function area(c, s, i, o, S, ox, oy, w, h, e, r){
+    if(s.multi[i] === 4){
+      var j = s.pp[s.fp[i]], t = stamp(o, r), n = t.b.width / r; c.globalAlpha = 1;
+      c.drawImage(t.b, Math.round((s.xy[2 * j] * S / 360 + S / 2 - ox - t.R) * r) / r, Math.round((s.my[j] * S - oy - t.R) * r) / r, n, n); return 6;
+    }
+    c.beginPath(); var k = ring(c, s, i, S, ox, oy, w, h, e);
+    if(o.fill){ c.globalAlpha = o.fillOpacity == null ? 0.2 : o.fillOpacity; c.fillStyle = ink(c, o, ox, oy, r); c.fill('evenodd'); }
+    if(o.stroke !== false && o.weight){ useStyle(c, o); c.stroke(); }
+    return k + 4;
+  }
+
   /* ── Penggambar di Web Worker ──
      Kanvas perangkat lunak di worker: garis tidak dihitung di thread utama maupun di proses GPU, peta hanya menerima
      gambar jadi. Permintaan baru untuk layer yang sama membatalkan yang lama. */
@@ -625,7 +733,7 @@ L.TileLayer.addInitHook(function () {
       for(j = 0; j < it.length; j += 3){
         var b = Y.st[it[j]].bm, o = 4 * it[j + 1], a = b[o] * S, c0 = b[o + 2] * S, d = b[o + 1] * S, f = b[o + 3] * S;
         if(!(a <= c0) || c0 < x0 || a > x1 || f < y0 || d > y1) continue;
-        (c0 < V[0] || a > V[2] || f < V[1] || d > V[3] ? far : near).push(j);
+        (!Y.ord && (c0 < V[0] || a > V[2] || f < V[1] || d > V[3]) ? far : near).push(j);
       }
       var L0 = near.concat(far), i = 0, sent = false, cv = new OffscreenCanvas(Math.max(1, Math.round(m.w * m.r)), Math.max(1, Math.round(m.h * m.r))), c = cv.getContext('2d', { willReadFrequently: true });
       function prep(){ c.setTransform(m.r, 0, 0, m.r, 0, 0); }
@@ -633,14 +741,17 @@ L.TileLayer.addInitHook(function () {
       function send(done){ var bm = cv.transferToImageBitmap(); postMessage({ k: m.k, id: id, bmp: bm, add: sent, done: done }, [bm]); sent = true; prep(); }
       (function step(){
         if(!LAY[m.k] || LAY[m.k].id !== id) return;
-        var end = performance.now() + 24, key = -1, n = 0;
+        var end = performance.now() + 24, key = -1, n = 0, w = 0;
         while(i < L0.length){
-          var q = L0[i], g = it[q + 2], o = Y.styles[g];
-          if(g !== key){ if(n) c.stroke(); useStyle(c, o); c.beginPath(); key = g; n = 0; }
-          if(o.stroke !== false && o.weight !== 0) n += trace(c, Y.st[it[q]], it[q + 1], S, m.x0, m.y0, m.w, m.h, e);
+          var q = L0[i], g = it[q + 2], o = Y.styles[g], s = Y.st[it[q]], f = it[q + 1];
+          if(s.multi[f] > 1){ if(n) c.stroke(); n = 0; key = -1; w += area(c, s, f, o, S, m.x0, m.y0, m.w, m.h, e, m.r); }
+          else {
+            if(g !== key){ if(n) c.stroke(); useStyle(c, o); c.beginPath(); key = g; n = 0; }
+            if(o.stroke !== false && o.weight !== 0) n += trace(c, s, f, S, m.x0, m.y0, m.w, m.h, e);
+          }
           i++;
           if(i === near.length && far.length){ if(n) c.stroke(); n = 0; key = -1; send(false); }
-          if(n > 900){ c.stroke(); c.beginPath(); n = 0; if(performance.now() > end){ later(step); return; } }
+          if(n + w > 900){ if(n) c.stroke(); c.beginPath(); n = w = 0; if(performance.now() > end){ later(step); return; } }
         }
         if(n) c.stroke(); send(true);
       })();
@@ -649,7 +760,7 @@ L.TileLayer.addInitHook(function () {
       var m = ev.data;
       if(m.t === 'store') ST[m.uid] = m.s;
       else if(m.t === 'drop') delete ST[m.uid];
-      else if(m.t === 'list') LAY[m.k] = { id: 0, items: m.items, styles: m.styles, st: m.uids.map(function(u){ return ST[u]; }) };
+      else if(m.t === 'list') LAY[m.k] = { id: 0, items: m.items, styles: m.styles, ord: m.ord, st: m.uids.map(function(u){ return ST[u]; }) };   /* ord: ada poligon, urutan tumpuknya harus tetap */
       else if(m.t === 'gone') delete LAY[m.k];
       else if(m.t === 'stop'){ if(LAY[m.k]) LAY[m.k].id = LAY[m.k].want = 0; }
       else if(m.t === 'draw') later(function(){ if(LAY[m.k] && LAY[m.k].want === m.id) draw(m); });
@@ -662,7 +773,7 @@ L.TileLayer.addInitHook(function () {
     if(wbad || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined' || (window.SGPerf && !SGPerf.canWork)) return null;
     var i = wn++ % WMAX; if(WK[i]) return WK[i];
     try {
-      var u = URL.createObjectURL(new Blob(['var D=Math.PI/180;' + [mercY, useStyle, trace].join('\n') + '\n(' + workerMain + ')();'], { type: 'text/javascript' })), o = { w: new Worker(u), has: {}, cb: {} };
+      var u = URL.createObjectURL(new Blob(['var D=Math.PI/180;' + [mercY, useStyle, trace, ring, board, ink, stamp, area].join('\n') + '\n(' + workerMain + ')();'], { type: 'text/javascript' })), o = { w: new Worker(u), has: {}, cb: {} };
       o.w.onmessage = function(e){ var r = o.cb[e.data.k]; if(r) r._sgGot(e.data); else if(e.data.bmp) e.data.bmp.close(); };
       o.w.onerror = function(e){ console.warn('[Garis berat] worker gambar gagal, memakai thread utama', e && e.message); wbad = true; var l = WK; WK = []; l.forEach(function(q){ try { q.w.terminate(); } catch(x){} Object.keys(q.cb).forEach(function(k){ var r = q.cb[k]; r._wk = null; if(r._map) r._sgStart(); }); }); };
       return (WK[i] = o);
@@ -717,13 +828,13 @@ L.TileLayer.addInitHook(function () {
     _sgStart: function(sync){
       if(this._wk && !sync){ this._sgAsk(); return; }
       this._sgStop(); this._dirty = false;
-      var m = this._map, z = m.getZoom(), S = 256 * Math.pow(2, z), view = this._view(this.options.padding), core = this._view(0), L0 = [], a = 1e9, b = 1e9, c = -1e9, e = -1e9, wmax = 1, o, y, B, i, t0, t1, u0, u1;
+      var m = this._map, z = m.getZoom(), S = 256 * Math.pow(2, z), view = this._view(this.options.padding), core = this._view(0), L0 = [], a = 1e9, b = 1e9, c = -1e9, e = -1e9, wmax = 1, ord = false, o, y, B, i, t0, t1, u0, u1;
       this._bounds = L.bounds(view.min.subtract(m.getPixelOrigin()), view.max.subtract(m.getPixelOrigin()));
       for(o = this._drawFirst; o; o = o.next){
         y = o.layer; if(!y._s) continue; B = y._s.bm; i = 4 * y._i; if(!(B[i] <= B[i + 2])) continue;
         t0 = B[i] * S; t1 = B[i + 2] * S; u0 = B[i + 1] * S; u1 = B[i + 3] * S;
         if(t1 < view.min.x || t0 > view.max.x || u1 < view.min.y || u0 > view.max.y) continue;
-        if(t0 < a) a = t0; if(t1 > c) c = t1; if(u0 < b) b = u0; if(u1 > e) e = u1; if(y.options.weight > wmax) wmax = y.options.weight;
+        if(t0 < a) a = t0; if(t1 > c) c = t1; if(u0 < b) b = u0; if(u1 > e) e = u1; wmax = Math.max(wmax, reach(y.options)); if(y instanceof L.Polygon) ord = true;
         y._far = t1 < core.min.x || t0 > core.max.x || u1 < core.min.y || u0 > core.max.y; L0.push(y);
       }
       var cv = this._container; cv.style.display = L0.length ? '' : 'none';
@@ -734,23 +845,23 @@ L.TileLayer.addInitHook(function () {
       this._sgArea = 0; var r = !this._main() ? (L.Browser.retina ? 2 : 1) : window.__sgCanvasRatio ? window.__sgCanvasRatio(w * h) : Math.min(2, window.devicePixelRatio || 1); this._sgArea = w * h;
       var off = document.createElement('canvas'); off.width = Math.round(w * r); off.height = Math.round(h * r);
       var x = off.getContext('2d'); x.scale(r, r);
-      var near = L0.filter(function(q){ return !q._far; }), far = L0.filter(function(q){ return q._far; });
+      var near = L0.filter(function(q){ return ord || !q._far; }), far = L0.filter(function(q){ return !ord && q._far; });
       this._job = { z: z, view: view, nw: m.unproject([x0, y0], z), S: S, x0: x0, y0: y0, w: w, h: h, r: r, E: E, cv: off, c: x, list: near.concat(far), near: near.length, i: 0, t: performance.now(), sync: !!sync };
       if(sync){ this._sgStep(true); return; }
       this._sgStep();
     },
     /* daftar fitur + gaya dikirim hanya bila berubah; zoom dan geser cukup mengirim jendela gambar */
     _sgSend: function(){
-      var W = this._wk, U = {}, uids = [], SK = {}, styles = [], it = [], o, y, s, a = 1e9, b = 1e9, c = -1e9, e = -1e9, wm = 1;
+      var W = this._wk, U = {}, uids = [], SK = {}, styles = [], it = [], o, y, s, a = 1e9, b = 1e9, c = -1e9, e = -1e9, wm = 1, ord = false;
       for(o = this._drawFirst; o; o = o.next){
         y = o.layer; s = y._s; if(!s) continue; var q = 4 * y._i, B = s.bm; if(!(B[q] <= B[q + 2])) continue;
-        if(U[s.uid] === undefined){ U[s.uid] = uids.length; uids.push(s.uid); if(!W.has[s.uid]){ W.has[s.uid] = 1; W.w.postMessage({ t: 'store', uid: s.uid, s: { xy: s.xy, my: s.my, fp: s.fp, pp: s.pp, bm: s.bm } }); if(FIN && !s._fin){ s._fin = 1; FIN.register(s, s.uid); } } }
-        var p = y.options, k = p._sgK && p._sgKo === p.color + p.weight + p.opacity + p._dashArray ? p._sgK : (p._sgKo = p.color + p.weight + p.opacity + p._dashArray, p._sgK = styleKey(p));
-        if(SK[k] === undefined){ SK[k] = styles.length; styles.push({ color: p.color, weight: p.weight, opacity: p.opacity, lineCap: p.lineCap, lineJoin: p.lineJoin, stroke: p.stroke, _dashArray: p._dashArray || null }); if(p.weight > wm) wm = p.weight; }
+        if(U[s.uid] === undefined){ U[s.uid] = uids.length; uids.push(s.uid); if(!W.has[s.uid]){ W.has[s.uid] = 1; W.w.postMessage({ t: 'store', uid: s.uid, s: { xy: s.xy, my: s.my, multi: s.multi, fp: s.fp, pp: s.pp, bm: s.bm } }); if(FIN && !s._fin){ s._fin = 1; FIN.register(s, s.uid); } } }
+        var p = y.options, k = styleKey(p); if(s.multi[y._i] === 2 || s.multi[y._i] === 3) ord = true;
+        if(SK[k] === undefined){ SK[k] = styles.length; styles.push({ color: p.color, weight: p.weight, opacity: p.opacity, lineCap: p.lineCap, lineJoin: p.lineJoin, stroke: p.stroke, _dashArray: p._dashArray || null, fill: p.fill, fillColor: p.fillColor, fillOpacity: p.fillOpacity, radius: p.radius }); wm = Math.max(wm, reach(p)); }
         it.push(U[s.uid], y._i, SK[k]); if(B[q] < a) a = B[q]; if(B[q + 1] < b) b = B[q + 1]; if(B[q + 2] > c) c = B[q + 2]; if(B[q + 3] > e) e = B[q + 3];
       }
       it = new Uint32Array(it); this._ext = it.length ? [a, b, c, e] : null; this._wm = wm; this._stale = false;
-      W.w.postMessage({ t: 'list', k: this._k, uids: uids, styles: styles, items: it }, [it.buffer]);
+      W.w.postMessage({ t: 'list', k: this._k, uids: uids, styles: styles, items: it, ord: ord }, [it.buffer]);
     },
     _sgAsk: function(){
       this._sgStop(); this._dirty = false; if(this._stale) this._sgSend();
@@ -780,10 +891,13 @@ L.TileLayer.addInitHook(function () {
       var J = this._job, m = this._map; if(!J || !m) return;
       var self = this, next = function(){ if(document.hidden) J.tm = setTimeout(function(){ self._sgStep(); }, 0); else J.raf = requestAnimationFrame(function(){ self._sgStep(); }); };
       if(!all && (m._animatingZoom || m._sgPinch)){ next(); return; }
-      var end = performance.now() + SLICE, c = J.c, key = null, n = 0, o, y, stop = false;
+      var end = performance.now() + SLICE, c = J.c, key = null, n = 0, w = 0, o, y, stop = false;
       while(J.i < J.list.length && !stop){
         y = J.list[J.i]; o = y.options;
-        if(o.stroke !== false && o.weight !== 0){
+        if(y._s.multi[y._i] > 1){
+          if(n) c.stroke(); n = 0; key = null; w += area(c, y._s, y._i, o, J.S, J.x0, J.y0, J.w, J.h, J.E, J.r);
+          if(w > 1200){ w = 0; if(!all && performance.now() > end) stop = true; }
+        } else if(o.stroke !== false && o.weight !== 0){
           var k = styleKey(o); if(k !== key){ if(n){ c.stroke(); } useStyle(c, o); c.beginPath(); key = k; n = 0; }
           n += trace(c, y._s, y._i, J.S, J.x0, J.y0, J.w, J.h, J.E);
           if(n > 1200){ c.stroke(); c.beginPath(); n = 0; if(!all && performance.now() > end) stop = true; }
@@ -808,39 +922,50 @@ L.TileLayer.addInitHook(function () {
 
     /* ── Pilih garis terdekat dengan kursor ── */
     _sgPick: function(p, only){
-      var m = this._map, S = 256 * Math.pow(2, m.getZoom()), po = m.getPixelOrigin(), X = p.x + po.x, Y = p.y + po.y, best = null, bd = Infinity, o, y;
+      var m = this._map, S = 256 * Math.pow(2, m.getZoom()), po = m.getPixelOrigin(), X = p.x + po.x, Y = p.y + po.y, best = null, bd = Infinity, bk = 0, o, y;
       var lon = X / S * 360 - 180, my = Y / S, touch = L.Browser.touch && L.Browser.mobile ? 10 : 0;
       for(o = this._drawFirst; o; o = o.next){
         y = o.layer; if(!y._s || y.options.interactive === false || (only && y !== only)) continue;
-        var tol = Math.max(y.options.sgTol || 5, y.options.weight / 2 + 2) + touch, s = y._s, i = 4 * y._i, B = s.bm, mx = X / S, dl = tol / S;
+        var s = y._s, f = y._i, t = s.multi[f], kd = rank(y); if(kd < bk) continue;       /* jenis di bawah yang sudah kena tidak perlu diukur */
+        var op = y.options, i = 4 * f, B = s.bm, mx = X / S, tol = (t === 4 ? reach(op) : t > 1 ? (op.weight || 0) / 2 + 1 : Math.max(op.sgTol || 5, op.weight / 2 + 2)) + touch, dl = tol / S;
         if(mx < B[i] - dl || mx > B[i + 2] + dl || my < B[i + 1] - dl || my > B[i + 3] + dl) continue;
-        var t2 = Math.min(bd, tol * tol), xy = s.xy, ym = s.my, kx = S / 360;
-        for(var q = s.fp[y._i]; q < s.fp[y._i + 1]; q++){
-          var j = s.pp[q], z = s.pp[q + 1], ax = (xy[2 * j] - lon) * kx, ay = (ym[j] - my) * S, bx, by;
+        var t2 = kd > bk ? tol * tol : Math.min(bd, tol * tol), xy = s.xy, ym = s.my, kx = S / 360, got = false, q, j, z;
+        if(t === 4){ j = s.pp[s.fp[f]]; var px = (xy[2 * j] - lon) * kx, py = (ym[j] - my) * S, pd = px * px + py * py; if(pd <= t2){ t2 = pd; got = true; } }
+        else if(t > 1 && holds(s, f, lon, my)){ t2 = 0; got = true; }
+        else for(q = s.fp[f]; q < s.fp[f + 1]; q++){
+          j = s.pp[q]; z = s.pp[q + 1]; var ax = (xy[2 * j] - lon) * kx, ay = (ym[j] - my) * S, bx, by;
           for(j++; j < z; j++, ax = bx, ay = by){
             bx = (xy[2 * j] - lon) * kx; by = (ym[j] - my) * S;
             if((ax > tol && bx > tol) || (ax < -tol && bx < -tol) || (ay > tol && by > tol) || (ay < -tol && by < -tol)) continue;
-            var dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0, ex = ax + t * dx, ey = ay + t * dy, d = ex * ex + ey * ey;
-            if(d <= t2){ t2 = d; bd = d; best = y; }
+            var dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0, ex = ax + u * dx, ey = ay + u * dy, d = ex * ex + ey * ey;
+            if(d <= t2){ t2 = d; got = true; }
           }
         }
+        if(got){ best = y; bk = kd; bd = t2; }
       }
       this._sgD = bd; return best;
     },
     /* Sorotan saat kursor lewat: satu garis di kanvas kecil sendiri, layer tidak digambar ulang */
     _sgHi: function(y, st){
       this._sgUnhi(); var m = this._map; if(!m || !y._s || m._animatingZoom) return;
-      var z = m.getSize(), po = m.getPixelOrigin(), a = m.containerPointToLayerPoint([0, 0]), S = 256 * Math.pow(2, m.getZoom()), r = Math.min(2, window.devicePixelRatio || 1), B = y._s.bb, i = 4 * y._i, E = st.weight + 2;
+      var z = m.getSize(), po = m.getPixelOrigin(), a = m.containerPointToLayerPoint([0, 0]), S = 256 * Math.pow(2, m.getZoom()), r = Math.min(2, window.devicePixelRatio || 1), B = y._s.bb, i = 4 * y._i, T = y._s.multi[y._i], E = st.weight + 2 + (T === 4 ? y.options.radius : 0);
       var x0 = Math.floor(Math.max(a.x, (B[i] + 180) / 360 * S - po.x - E)), y0 = Math.floor(Math.max(a.y, mercY(B[i + 3]) * S - po.y - E)), x1 = Math.ceil(Math.min(a.x + z.x, (B[i + 2] + 180) / 360 * S - po.x + E)), y1 = Math.ceil(Math.min(a.y + z.y, mercY(B[i + 1]) * S - po.y + E));
       if(x1 <= x0 || y1 <= y0) return;
       var h = this._hc = document.createElement('canvas'), w = x1 - x0, g = y1 - y0; h.width = Math.round(w * r); h.height = Math.round(g * r); h.setAttribute('data-sg-nosnap', '1');
       h.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;width:' + w + 'px;height:' + g + 'px';
-      var c = h.getContext('2d'); c.scale(r, r); useStyle(c, L.extend({}, y.options, st)); c.beginPath(); trace(c, y._s, y._i, S, x0 + po.x, y0 + po.y, w, g, E); c.stroke();
+      var c = h.getContext('2d'); c.scale(r, r); useStyle(c, L.extend({}, y.options, st)); c.beginPath(); if(T === 4) c.arc((B[i] + 180) / 360 * S - po.x - x0, mercY(B[i + 1]) * S - po.y - y0, y.options.radius, 0, 7); else (T > 1 ? ring : trace)(c, y._s, y._i, S, x0 + po.x, y0 + po.y, w, g, E); c.stroke();
       L.DomUtil.setPosition(h, L.point(x0, y0)); this.getPane().appendChild(h);
     },
     _sgUnhi: function(){ if(this._hc){ L.DomUtil.remove(this._hc); this._hc = null; } }
   });
   var ALL = [];
+  /* Apakah titik ada di dalam poligon (lubang dihitung di luar) */
+  function holds(s, f, lon, my){
+    var xy = s.xy, ym = s.my, hit = false;
+    for(var q = s.fp[f]; q < s.fp[f + 1]; q++) for(var j = s.pp[q], z = s.pp[q + 1], k = z - 1; j < z; k = j++)
+      if((ym[j] > my) !== (ym[k] > my) && lon < (xy[2 * k] - xy[2 * j]) * (my - ym[j]) / (ym[k] - ym[j]) + xy[2 * j]) hit = !hit;
+    return hit;
+  }
 
   /* ── Objek di bawah kursor ──
      Kanvas menutup seluruh layar, sehingga bawaan Leaflet hanya mengenali isi kanvas teratas. Di sini semua kanvas dan
@@ -848,17 +973,18 @@ L.TileLayer.addInitHook(function () {
      Tanpa urutan ini kontur yang rapat selalu menang atas sungai di bawahnya. */
   function rank(y){ return y instanceof L.Polygon ? 1 : y instanceof L.Polyline ? (y.options.sgBack ? 2 : 4) : 5; }
   function under(m, e, p){
-    var els = document.elementsFromPoint(e.clientX, e.clientY), box = m.getContainer(), best = null, br = 0, bd = Infinity;
-    function add(y, d){ if(!y || !y.options) return; var k = rank(y); if(k > br || (k === br && d < bd && bd < Infinity)){ best = y; br = k; bd = d; } }
+    var els = document.elementsFromPoint(e.clientX, e.clientY), box = m.getContainer(), best = null, br = 0, bd = Infinity, bz = 0;
+    /* antar poligon yang menang adalah layer teratas; selain itu yang paling dekat dengan kursor */
+    function add(y, d, R){ if(!y || !y.options) return; var k = rank(y), z = R && R.getPane() ? +R.getPane().style.zIndex || 0 : 0; if(k > br || (k === br && (k === 1 ? z > bz : d < bd && bd < Infinity))){ best = y; br = k; bd = d; bz = z; } }
     /* layer berat diperiksa dari datanya, jadi tetap benar walau gambarnya sedang diperbarui */
-    ALL.slice().sort(function(a, b){ return b.getPane().style.zIndex - a.getPane().style.zIndex; }).forEach(function(R){ if(R._map === m && !R.options.passive){ var y = R._sgPick(p); add(y, R._sgD); } });
+    ALL.slice().sort(function(a, b){ return b.getPane().style.zIndex - a.getPane().style.zIndex; }).forEach(function(R){ if(R._map === m && !R.options.passive){ var y = R._sgPick(p); add(y, R._sgD, R); } });
     for(var i = 0; i < els.length && els[i] !== box; i++){
       var el = els[i], R = el._sgR, y = null;
       if(R){
         if(R._map !== m || R._sgHeavy) continue;
         for(var o = R._drawFirst; o; o = o.next) if(o.layer.options.interactive && o.layer._containsPoint(p)) y = o.layer;
       } else if(el._leaflet_id && el.classList && el.classList.contains('leaflet-interactive')) y = m._targets[el._leaflet_id];
-      add(y, Infinity);
+      add(y, Infinity, R || (y && y.getPane ? y : null));
     }
     return best;
   }
@@ -885,35 +1011,54 @@ L.TileLayer.addInitHook(function () {
   function group(fc, o){
     var gj = L.geoJSON(null, o); gj.addData = function(d){
       var fs = L.Util.isArray(d) ? d : d.features || [d]; fs = fs.filter(function(f){ return f && f.geometry && (!o.filter || o.filter(f)); });
-      if(fs.some(function(f){ return !isLine(f.geometry); })) return L.GeoJSON.prototype.addData.call(this, d);
+      if(fs.some(function(f){ return !known(f.geometry); })) return L.GeoJSON.prototype.addData.call(this, d);
       ensure(fs);
       for(var i = 0; i < fs.length; i++){
-        var f = fs[i], y = new Line(f.geometry._sgS, f.geometry._sgI, L.extend({ pane: o.pane, renderer: o.renderer, sgTol: o.sgTol, sgBack: o.sgBack }, typeof o.style === 'function' ? o.style(f) : o.style));
-        y.feature = L.GeoJSON.asFeature(f); y.defaultOptions = y.options; if(o.onEachFeature) o.onEachFeature(f, y); this.addLayer(y);
+        var f = fs[i], s = f.geometry._sgS, k = f.geometry._sgI, t = s.multi[k], y, op = null;
+        if(t === 4){
+          var mk = o.sgDot ? { options: o.sgDot(f) } : o.pointToLayer ? o.pointToLayer(f, L.latLng(s.xy[2 * s.pp[s.fp[k]] + 1], s.xy[2 * s.pp[s.fp[k]]])) : null; if(!mk && o.pointToLayer) continue;
+          if(mk && !o.sgDot && !(mk instanceof L.CircleMarker)){ mk.feature = L.GeoJSON.asFeature(f); if(o.onEachFeature) o.onEachFeature(f, mk); this.addLayer(mk); continue; }
+          op = mk && mk.options;
+        }
+        y = new (t === 4 ? Dot : t > 1 ? Poly : Line)(s, k, L.extend({}, op, typeof o.style === 'function' ? o.style(f) : o.style, { pane: o.pane, renderer: o.renderer, sgTol: o.sgTol, sgBack: o.sgBack }));
+        y.feature = L.GeoJSON.asFeature(f); y.defaultOptions = y.options; y._sgOn = o.onEachFeature || null; this.addLayer(y);
       }
       return this;
+    };
+    /* Pasang dan lepas semua fitur sekaligus: tanpa peristiwa layeradd/layerremove per fitur, cukup satu untuk layernya */
+    gj.onAdd = function(m){
+      this.eachLayer(function(y){
+        var id = L.stamp(y); if(!y._s){ m.addLayer(y); return; } if(m._layers[id]) return;
+        m._layers[id] = y; y._mapToAdd = y._map = m; y._zoomAnimated = m._zoomAnimated; y.beforeAdd(m); y.onAdd(m);
+      });
+    };
+    gj.onRemove = function(m){
+      this.eachLayer(function(y){
+        var id = L.stamp(y); if(!y._s){ m.removeLayer(y); return; } if(!m._layers[id]) return;
+        if(y._popup && y._popup._map) y.closePopup(); y.onRemove(m); delete m._layers[id]; y._map = y._mapToAdd = null;
+      });
     };
     return gj.addData(fc);
   }
 
-  /* ── Baca SHP garis di Web Worker. Tipe lain memakai pembaca lama. ── */
-  var readFn = function(buf, prj, projUrl){
+  /* ── Baca SHP garis, poligon, dan titik di Web Worker, berikut tabel DBF-nya. Tipe lain memakai pembaca lama. ── */
+  var readFn = function(buf, prj, dbf, code, projUrl, shpUrl){
     var v = new DataView(buf), type = v.getInt32(32, true), t = type % 10;
-    if(t !== 3 || type > 23) return null;
-    var end = Math.min(buf.byteLength, v.getInt32(24, false) * 2), o = 100, R = [], np = 0, nv = 0, rows = 0, hasZ = type === 13;
+    if(!(t === 1 || t === 3 || t === 5) || type > 23 || type === 21) return null;
+    var end = Math.min(buf.byteLength, v.getInt32(24, false) * 2), o = 100, R = [], np = 0, nv = 0, rows = 0, hasZ = type > 10 && type < 20;
     while(o + 12 <= end){
-      var len = v.getInt32(o + 4, false) * 2, ty = len ? v.getInt32(o + 8, true) : 0, a = o + 8; o = a + len; if(o > buf.byteLength) break;
-      if(ty){ if(ty !== type) return null; var P = v.getInt32(a + 36, true), N = v.getInt32(a + 40, true); if(P > 0 && N > 0){ R.push(rows, a, P, N); np += P; nv += N; } }
+      var len = v.getInt32(o + 4, false) * 2, ty = len ? v.getInt32(o + 8, true) : 0, a = o + 8; o = a + len; if(o > buf.byteLength) return null;
+      if(ty){ if(ty !== type) return null; var P = t === 1 ? 1 : v.getInt32(a + 36, true), N = t === 1 ? 1 : v.getInt32(a + 40, true); if(P > 0 && N > 0){ R.push(rows, a, P, N); np += P; nv += N; } }
       rows++;
     }
-    var n = R.length / 4, row = new Uint32Array(n), multi = new Uint8Array(n), fp = new Uint32Array(n + 1), pp = new Uint32Array(np + 1), xy = new Float64Array(nv * 2), z = hasZ ? new Float64Array(nv) : null, my = new Float64Array(nv), bb = new Float64Array(n * 4), p = 0, j = 0, inv = null;
+    var n = R.length / 4, row = new Uint32Array(n), multi = new Uint8Array(n), fp = new Uint32Array(n + 1), pp = new Uint32Array(np + 1), ho = new Uint8Array(np), xy = new Float64Array(nv * 2), z = hasZ ? new Float64Array(nv) : null, my = new Float64Array(nv), bb = new Float64Array(n * 4), p = 0, j = 0, inv = null;
     /* WGS84, SRGI, dan DGN95 geografis sudah lintang/bujur; selain itu diproyeksikan balik */
     if(prj && !(/^\s*GEOG(CS|CRS)\[/i.test(prj) && /WGS.{0,6}84|SRGI|DGN.{0,4}95/i.test(prj) && !/TOWGS84/i.test(prj))){ importScripts(projUrl); inv = (self.proj4.default || self.proj4)(prj); }
     for(var i = 0; i < n; i++){
-      var off = R[4 * i + 1], nP = R[4 * i + 2], nN = R[4 * i + 3], q = off + 44 + nP * 4, zo = q + nN * 16 + 16, k, prev = 0, used = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, j0 = j;
+      var off = R[4 * i + 1], nP = R[4 * i + 2], nN = R[4 * i + 3], q = t === 1 ? off + 4 : off + 44 + nP * 4, zo = t === 1 ? off + 20 : q + nN * 16 + 16, k, prev = 0, used = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, j0 = j;
       row[i] = R[4 * i]; fp[i] = p;
-      for(k = 0; k < nP; k++){ prev = v.getInt32(off + 44 + k * 4, true); var nx = k + 1 < nP ? v.getInt32(off + 48 + k * 4, true) : nN; if(nx > prev){ pp[p++] = j0 + prev; used++; } }
-      multi[i] = nP > 1 ? 1 : 0;
+      if(t === 1){ pp[p++] = j0; multi[i] = 4; }
+      else { for(k = 0; k < nP; k++){ prev = v.getInt32(off + 44 + k * 4, true); var nx = k + 1 < nP ? v.getInt32(off + 48 + k * 4, true) : nN; if(nx > prev){ pp[p++] = j0 + prev; used++; } } multi[i] = nP > 1 ? 1 : 0; }
       for(k = 0; k < nN; k++, j++){
         var x = v.getFloat64(q + k * 16, true), y = v.getFloat64(q + k * 16 + 8, true); if(inv){ var c = inv.inverse([x, y]); x = c[0]; y = c[1]; }
         if(!(x === x && y === y)) return null;
@@ -922,18 +1067,29 @@ L.TileLayer.addInitHook(function () {
         var s = Math.sin(Math.max(-85.0511287798, Math.min(85.0511287798, y)) * Math.PI / 180); my[j] = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
       }
       bb[4 * i] = x0; bb[4 * i + 1] = y0; bb[4 * i + 2] = x1; bb[4 * i + 3] = y1;
+      if(t === 5){
+        /* cincin searah jarum jam memulai poligon baru, lainnya lubang (aturan shapefile, sama dengan shpjs) */
+        var np1 = 0;
+        for(k = fp[i]; k < p; k++){
+          var b = pp[k], e = k + 1 < p ? pp[k + 1] : j, sum = 0;
+          if(nP > 1) for(var w = b + 1; w < e; w++) sum += (xy[2 * w] - xy[2 * w - 2]) * (xy[2 * w + 1] + xy[2 * w - 1]);
+          if(k === fp[i] || sum > 0) np1++; else ho[k] = 1;
+        }
+        multi[i] = np1 > 1 ? 3 : 2;
+      }
     }
     fp[n] = p; pp[p] = j;
-    return { n: n, rows: rows, row: row, multi: multi, fp: fp, pp: pp.slice(0, p + 1), xy: xy, z: z, my: my, bb: bb };
+    var att = null; if(dbf){ importScripts(shpUrl); att = self.shp.parseDbf(dbf, code); }
+    return { n: n, rows: rows, row: row, multi: multi, fp: fp, pp: pp.slice(0, p + 1), ho: ho.slice(0, p), xy: xy, z: z, my: my, bb: bb, att: att };
   };
   var pool = null;
   window._sgHeavyRead = function(b){
     var P = window.SGPerf;
-    if(window.__sgNoHeavy || !P || !P.canWork || !b || !(b.shp instanceof ArrayBuffer) || b.shp.byteLength < 300000) return Promise.resolve(null);
+    if(window.__sgNoHeavy || !P || !P.canWork || !b || !(b.shp instanceof ArrayBuffer) || b.shp.byteLength + (b.dbf ? b.dbf.byteLength || 0 : 0) < 300000) return Promise.resolve(null);
     pool = pool || P.pool(readFn);
-    return pool.run([b.shp, b.prj || '', 'https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js']).then(function(d){
+    return pool.run([b.shp, b.prj || '', b.dbf || null, _shpTextCode(b), 'https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js', 'https://cdn.jsdelivr.net/npm/shpjs@4/dist/shp.js']).then(function(d){
       if(!d || !d.n) return null;
-      var s = new Store(d), att = b.dbf ? shp.parseDbf(b.dbf) : [], fs = [];
+      var s = new Store(d), att = d.att || [], fs = [];
       for(var i = 0; i < d.n; i++) fs.push({ type: 'Feature', geometry: lazy(s, i), properties: att[d.row[i]] || {} });
       return { type: 'FeatureCollection', features: fs };
     }).catch(function(e){ console.warn('[SHP] pembaca cepat dilewati:', e); return null; });
@@ -949,13 +1105,13 @@ L.TileLayer.addInitHook(function () {
   };
   window._sgGeoTrack = function(fn){ var o = used, u = used = {}; try { return fn(); } finally { used = o; HOLD.push(u); if(HOLD.length > 8) HOLD.shift(); } };
   window._sgGeoIds = function(json){ var o = {}, m; if(!json || json.indexOf('"§G') < 0) return []; TOK.lastIndex = 0; while((m = TOK.exec(json))) o[m[1]] = 1; return Object.keys(o); };
-  window._sgGeoPayload = function(uid){ var s = st(uid); return { n: s.n, multi: s.multi, fp: s.fp, pp: s.pp, xy: s.xy, z: s.z, bb: s.bb }; };
+  window._sgGeoPayload = function(uid){ var s = st(uid); return { n: s.n, multi: s.multi, fp: s.fp, pp: s.pp, ho: s.ho, xy: s.xy, z: s.z, bb: s.bb }; };
   window._sgGeoVerts = function(json){ return window._sgGeoIds(json).reduce(function(a, u){ return a + st(u).xy.length / 2; }, 0); };
-  window._sgGeoParse = function(json, geos){
-    var o = JSON.parse(json); if(json.indexOf('"§G') < 0) return o;
+  window._sgGeoFix = function(o, geos){
     function fix(x){ ((x && x.shpLayers) || []).forEach(function(l){ (l.features || []).forEach(function(f){ var g = f && f.geometry, m = typeof g === 'string' && /^§G([0-9a-z]+):(\d+)§$/.exec(g); if(m) f.geometry = lazy(st(m[1], geos), +m[2]); }); }); }
     fix(o); (o.maps || []).forEach(function(m){ fix(m && m.state); }); return o;
   };
+  window._sgGeoParse = function(json, geos){ var o = JSON.parse(json); return json.indexOf('"§G') < 0 ? o : window._sgGeoFix(o, geos); };
   /* Diurai bertahap agar layar tidak membeku; hasilnya Blob JSON lengkap */
   window._sgGeoExpand = async function(json){
     if(!json || json.indexOf('"§G') < 0) return json;
@@ -991,7 +1147,9 @@ L.TileLayer.addInitHook(function () {
   }
 
   window._sgHeavy = {
-    is: heavy, snap: snap, sync: ensure, group: group, renderer: function(o){ return new Heavy(o); }, isRenderer: function(r){ return !!(r && r._sgHeavy); }, Store: Store, build: build,
+    is: heavy, snap: snap, sync: ensure, group: group, renderer: function(o){ return new Heavy(o); }, isRenderer: function(r){ return !!(r && r._sgHeavy); }, Store: Store, build: build, lazy: lazy,
+    packSrc: function(){ return '\nvar D=Math.PI/180,TY=' + JSON.stringify(TY) + ';' + [mercY, parts, extent, pack].join('\n'); },
+    unpack: function(d){ var s = new Store(d), r = []; for(var i = 0; i < s.n; i++) r.push(lazy(s, i)); return r; },
     isContour: function(name, feats){ var p = feats && feats[0] && feats[0].properties || {}; return /kontur|contour/i.test(name || '') || /kontur|contour/i.test(String(p.NAMOBJ || p.REMARK || '')); }
   };
 })();
@@ -3788,6 +3946,11 @@ setTimeout(hide,8000);})();
               <tbody id="import-preview-tbody"></tbody>
             </table>
           </div>
+          <div id="import-more" style="display:none;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px;font-family:var(--ui);font-size:12px;color:var(--txt2)">
+            <span id="import-more-txt" style="flex:1 1 220px"></span>
+            <button type="button" onclick="importShowMore()" class="sgp-b" style="height:auto;min-height:44px">Tampilkan 200 baris lagi</button>
+          </div>
+          <div id="import-many" style="display:none;margin-top:8px;font-family:var(--ui);font-size:12px;line-height:1.5;color:var(--txt2)"></div>
 
           <div style="display:flex;gap:8px;margin-top:14px">
             <button onclick="petaImportBackToFile()"
@@ -4453,7 +4616,7 @@ setTimeout(hide,8000);})();
 
           <!-- Drop Zone -->
           <div class="shp-upload-zone" id="shp-drop-zone" ondragover="shpDragOver(event)" ondragleave="shpDragLeave(event)" ondrop="shpDrop(event)">
-            <input type="file" class="shp-upload-input" id="shp-file-input" multiple accept=".shp,.dbf,.prj,.shx,.zip" onchange="shpFilePicked(event)">
+            <input type="file" class="shp-upload-input" id="shp-file-input" multiple accept=".shp,.dbf,.prj,.cpg,.shx,.zip" onchange="shpFilePicked(event)">
             <div class="shp-upload-icon" style="color:#f5c030"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></div>
             <div class="shp-upload-title">Drag & drop file SHP di sini</div>
             <div class="shp-upload-sub">Pilih banyak set .shp+.dbf+.prj sekaligus, atau .zip berisi banyak SHP<br><span style="color:var(--accent)">&#10022; Geometri campuran otomatis dipisah per tipe</span></div>
@@ -5823,6 +5986,7 @@ document.addEventListener('click', function(e) {
    koordinat (Decimal Degree / DMS / campuran).
    ═══════════════════════════════════════════════════════════════ */
 var _importRows = []; // [{name, lat, lng, valid, rawLat, rawLng, error}]
+var _importCols = { headers: [], name: -1, file: '' };
 
 function petaShowImportModal() {
   var modal = document.getElementById('peta-import-modal');
@@ -5866,31 +6030,34 @@ var _IMPORT_NAME_HINTS = ['keterangan','nama','name','titik','lokasi','label','i
 var _IMPORT_LAT_HINTS  = ['latitude','lat','lintang','y'];
 var _IMPORT_LNG_HINTS  = ['longitude','long','lng','bujur','x'];
 
-function _importHandleFile(file) {
-  var st = document.getElementById('import-file-status');
-  if (st) st.textContent = '⏳ Membaca file "' + file.name + '"…';
-  var ext = (file.name.split('.').pop() || '').toLowerCase();
-  var reader = new FileReader();
-  reader.onload = function(ev) {
-    try {
-      var wb;
-      if (ext === 'csv') {
-        wb = XLSX.read(ev.target.result, { type: 'string' });
-      } else {
-        wb = XLSX.read(ev.target.result, { type: 'array' });
-      }
-      var sheet = wb.Sheets[wb.SheetNames[0]];
-      var aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
-      _importParseAOA(aoa);
-    } catch (err) {
-      if (st) st.textContent = '❌ Gagal membaca file: ' + err.message;
-      console.error(err);
-    }
-  };
-  reader.onerror = function() { if (st) st.textContent = '❌ Gagal membaca file.'; };
-  if (ext === 'csv') reader.readAsText(file); else reader.readAsArrayBuffer(file);
+/* Isi lembar pertama Excel/CSV sebagai larik baris. Mandiri karena dijalankan di worker. */
+function _importReadSheet(file, csv, lib) {
+  if (!self.XLSX) { self.window = self; importScripts(lib); }
+  var fr = new FileReaderSync(), wb = csv ? self.XLSX.read(fr.readAsText(file), { type: 'string' }) : self.XLSX.read(fr.readAsArrayBuffer(file), { type: 'array' });
+  return { rows: self.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }) };
 }
-
+var _importPool = null, _importTicket = 0;
+function _importHandleFile(file) {
+  var st = document.getElementById('import-file-status'), ticket = ++_importTicket;
+  if (st) st.textContent = '⏳ Membaca file "' + file.name + '"…';
+  var ext = (file.name.split('.').pop() || '').toLowerCase(), csv = ext === 'csv';
+  _importCols.file = file.name;
+  function show(aoa) {
+    if (ticket !== _importTicket) return;      /* pengguna sudah memilih file lain */
+    try { _importParseAOA(aoa); } catch (err) { fail(err); }
+  }
+  function fail(err) { if (ticket !== _importTicket) return; if (st) st.textContent = '❌ Gagal membaca file: ' + (err && err.message || err); console.error(err); }
+  function here() {
+    (csv ? file.text() : file.arrayBuffer()).then(function(d) {
+      var wb = XLSX.read(d, { type: csv ? 'string' : 'array' });
+      show(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }));
+    }).catch(fail);
+  }
+  if (file.size < 60000 || !window.SGPerf || !SGPerf.canWork) { here(); return; }
+  _importPool = _importPool || SGPerf.pool(_importReadSheet);
+  _importPool.run([file, csv, 'https://cdn.jsdelivr.net/npm/xlsx-js-style/dist/xlsx.bundle.js']).then(function(r) { show(r.rows); },
+    function(e) { console.warn('[Import] worker dilewati:', e); here(); });
+}
 /* Cari baris header (baris pertama yang punya >=2 sel teks non-angka & non-kosong) */
 function _importFindHeaderRow(aoa) {
   for (var i = 0; i < Math.min(aoa.length, 10); i++) {
@@ -5999,6 +6166,7 @@ function _importParseAOA(aoa) {
   var detectTxt = 'Kolom terdeteksi, Nama: "' + (headers[nameCol]||'?') + '", Lat: "' + (headers[latCol]||'?') + '", Lng: "' + (headers[lngCol]||'?') + '"';
   if (info) info.textContent = detectTxt;
 
+  _importCols = { headers: headers, name: nameCol, file: _importCols.file }; _importShown = 0;
   _importRows = dataRows.map(function(row, idx) {
     var name = nameCol >= 0 ? String(row[nameCol]||'').trim() : '';
     var latRaw = latCol >= 0 ? row[latCol] : null;
@@ -6009,7 +6177,7 @@ function _importParseAOA(aoa) {
     if (!name) { name = 'Titik ' + (idx+1); }
     if (lat == null || lng == null) { valid = false; error = 'Koordinat tidak terbaca'; }
     else if (lat < -90 || lat > 90 || lng < -180 || lng > 180) { valid = false; error = 'Koordinat di luar rentang'; }
-    return { name: name, lat: lat, lng: lng, rawLat: latRaw, rawLng: lngRaw, valid: valid, error: error, checked: valid };
+    return { name: name, lat: lat, lng: lng, rawLat: latRaw, rawLng: lngRaw, row: row, valid: valid, error: error, checked: valid };
   });
 
   if (!_importRows.length) { if (st) st.textContent = '❌ Tidak ada baris data ditemukan.'; return; }
@@ -6027,14 +6195,13 @@ function _importRenderTargetTypeOptions() {
   sel.innerHTML = opts.map(function(t){ return '<option value="'+t+'">'+_ptType(t).label+'</option>'; }).join('');
 }
 
-function _importRenderPreviewTable() {
-  var tbody = document.getElementById('import-preview-tbody');
-  if (!tbody) return;
-  tbody.innerHTML = _importRows.map(function(r, i) {
-    var rowBg = r.valid ? '' : 'background:rgba(239,68,68,0.06)';
-    var statusHtml = r.valid
-      ? '<span style="color:#2ecc71">✓ OK</span>'
-      : '<span style="color:var(--t-err)" title="'+_e(r.error)+'">⚠ '+_e(r.error)+'</span>';
+/* Pratinjau dirender sebagian: tabel puluhan ribu baris berisi kotak isian membuat halaman macet */
+var _IMPORT_PAGE = 200, _IMPORT_AS_LAYER = 1000, _importShown = 0;
+function _importRowHtml(r, i) {
+  var rowBg = r.valid ? '' : 'background:rgba(239,68,68,0.06)';
+  var statusHtml = r.valid
+    ? '<span style="color:#2ecc71">✓ OK</span>'
+    : '<span style="color:var(--t-err)" title="'+_e(r.error)+'">⚠ '+_e(r.error)+'</span>';
     return '<tr style="border-top:1px solid var(--brd2);'+rowBg+'">'
       + '<td style="padding:5px 8px"><input type="checkbox" '+(r.checked?'checked':'')+(r.valid?'':' disabled')+' onchange="importRowToggle('+i+',this.checked)"></td>'
       + '<td style="padding:5px 8px"><input type="text" value="'+_e(r.name)+'" oninput="importRowRename('+i+',this.value)" style="width:100%;box-sizing:border-box;background:transparent;border:none;color:var(--txt2);font-family:var(--ui);font-size:11px;outline:none"></td>'
@@ -6042,8 +6209,25 @@ function _importRenderPreviewTable() {
       + '<td style="padding:5px 8px;text-align:right;color:var(--txt2)">'+(r.lng!=null?r.lng.toFixed(6):'-')+'</td>'
       + '<td style="padding:5px 8px;text-align:center;font-size:9px">'+statusHtml+'</td>'
       + '</tr>';
-  }).join('');
+}
+function _importRenderPreviewTable() {
+  var tbody = document.getElementById('import-preview-tbody');
+  if (!tbody) return;
+  _importShown = Math.min(_importRows.length, Math.max(_IMPORT_PAGE, _importShown));
+  tbody.innerHTML = _importRows.slice(0, _importShown).map(_importRowHtml).join('');
+  _importUpdateMore();
   _importUpdateSelectedCount();
+}
+function importShowMore() {
+  var tbody = document.getElementById('import-preview-tbody'), from = _importShown; if (!tbody) return;
+  _importShown = Math.min(_importRows.length, from + _IMPORT_PAGE);
+  tbody.insertAdjacentHTML('beforeend', _importRows.slice(from, _importShown).map(function(r, i) { return _importRowHtml(r, from + i); }).join(''));
+  _importUpdateMore();
+}
+function _importUpdateMore() {
+  var box = document.getElementById('import-more'), n = _importRows.length; if (!box) return;
+  box.style.display = _importShown < n ? 'flex' : 'none';
+  document.getElementById('import-more-txt').textContent = 'Menampilkan ' + _importShown.toLocaleString('id-ID') + ' dari ' + n.toLocaleString('id-ID') + ' baris. Centang juga berlaku untuk baris yang belum tampil.';
 }
 
 function importRowToggle(i, checked) {
@@ -6062,8 +6246,19 @@ function _importUpdateSelectedCount() {
   var validN = _importRows.filter(function(r){ return r.valid; }).length;
   var el = document.getElementById('import-selected-count');
   if (el) el.textContent = n + ' dari ' + _importRows.length + ' baris dipilih (' + validN + ' valid)';
+  var many = document.getElementById('import-many');
+  if (many) {
+    many.style.display = n > _IMPORT_AS_LAYER ? 'block' : 'none';
+    many.textContent = 'Lebih dari ' + _IMPORT_AS_LAYER.toLocaleString('id-ID') + ' titik dimuat sebagai satu layer titik supaya peta tetap ringan. Semua kolom file masuk ke tabel atribut.';
+  }
 }
 
+/* Warna CSS apa pun (termasuk var(--...)) → #rrggbb, karena kanvas dan pemilih warna tidak mengenal var() */
+function _cssHex(c) {
+  var el = document.createElement('i'); el.style.color = c; document.body.appendChild(el);
+  var m = /(\d+)\D+(\d+)\D+(\d+)/.exec(getComputedStyle(el).color); el.remove();
+  return m ? '#' + [1, 2, 3].map(function(k) { return ('0' + (+m[k]).toString(16)).slice(-2); }).join('') : c;
+}
 function petaConfirmImportPoints() {
   var typeSel = document.getElementById('import-target-type');
   var type = typeSel ? typeSel.value : 'sampling';
@@ -6073,10 +6268,36 @@ function petaConfirmImportPoints() {
     return;
   }
   var count = 0;
+  /* titik sebanyak ini menjadi satu layer titik: digambar di kanvas, semua kolomnya masuk tabel atribut */
+  if (toImport.length > _IMPORT_AS_LAYER) {
+    var hd = _importCols.headers, nc = _importCols.name;
+    var feats = toImport.map(function(r) {
+      var p = {}; for (var c = 0; c < hd.length; c++) p[hd[c] || 'Kolom ' + (c + 1)] = c === nc ? r.name : /^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(r.row[c]) ? +r.row[c] : r.row[c];
+      if (nc < 0) p.NAMA = r.name;
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [r.lng, r.lat] }, properties: p };
+    });
+    var col = _cssHex(_ptColor(type)), lay = {
+      id: 'shp_' + Date.now() + '_titik', name: _importCols.file.replace(/\.[^.]+$/, '') || _ptType(type).label, color: col, layer: null, count: feats.length, features: feats, geomType: 'Point',
+      fillStyle: 'solid', fillOpacity: 90, fillBaseColor: col, lineStyle: 'solid', weight: 2.2, opacity: 85,
+      outlineColorMode: 'single', outlineColorField: null, outlineStyleMap: {}, fillColorMode: 'single', fillColorField: null, fillStyleMap: {},
+      labelField: null, labelFontSize: 11, labelColor: '#1a1a1a', labelVisible: true, labelLayer: null
+    };
+    var fc = { type: 'FeatureCollection', features: feats };
+    lay.layer = _shpBuildLeafletLayer(fc, lay, lay.name); if (_map) lay.layer.addTo(_map);
+    _shpLayers.push(lay);
+    if (typeof _layerOrderSync === 'function') _layerOrderSync();
+    shpUpdateLayerList(); _persist();
+    petaHideImportModal();
+    toast('✓ ' + feats.length.toLocaleString('id-ID') + ' titik dimuat sebagai layer "' + lay.name + '"', 'ok');
+    try { if (_map) _map.fitBounds(_sgFcBounds(fc), { padding: [50, 50], maxZoom: 15 }); } catch (e) {}
+    return;
+  }
   toImport.forEach(function(r) {
-    _addMarkerDirect(r.lat, r.lng, type, r.name || _ptType(type).label);
+    var m = { id: 'mk_' + (_uid++), type: type, name: r.name || _ptType(type).label, lat: r.lat, lng: r.lng, note: '' };
+    _markers.push(m); if (_map) _addLeafletMarker(m);
     count++;
   });
+  _renderList(); _renderTable(); _persist();
   petaHideImportModal();
   if (typeof toast === 'function') toast('✅ ' + count + ' titik berhasil diimport', 'ok');
   // Zoom ke area titik yang baru diimport
@@ -7712,10 +7933,11 @@ function shpProcessFiles(files) {
     var base = parts.join('.').toLowerCase();
     if (!base) return; // abaikan file tanpa nama dasar
     if (ext === 'zip') { zipFiles.push(f); return; }
-    if (!byBase[base]) byBase[base] = { baseName: parts.join('.'), shp: null, dbf: null, prj: null };
+    if (!byBase[base]) byBase[base] = { baseName: parts.join('.'), shp: null, dbf: null, prj: null, cpg: null };
     if (ext === 'shp') byBase[base].shp = f;
     else if (ext === 'dbf') byBase[base].dbf = f;
     else if (ext === 'prj') byBase[base].prj = f;
+    else if (ext === 'cpg') byBase[base].cpg = f;
     // .shx diabaikan
   });
 
@@ -7727,6 +7949,7 @@ function shpProcessFiles(files) {
       shp: entry.shp,
       dbf: entry.dbf,   // boleh null, shpParseAndRender akan handle
       prj: entry.prj || null,
+      cpg: entry.cpg || null,
       type: 'file',
       noDB: !entry.dbf
     });
@@ -7763,19 +7986,19 @@ function shpExtractZip(zipFile) {
           if (file.dir) return;
           var fname = path.split('/').pop();
           var ext = fname.split('.').pop().toLowerCase();
-          var base = fname.slice(0, fname.length - ext.length - 1).toLowerCase();
-          if (['shp','dbf','prj'].indexOf(ext) < 0) return;
-          if (!byBase[base]) byBase[base] = { baseName: base, shp: null, dbf: null, prj: null, type: 'buffer' };
+          var base = path.slice(0, path.length - ext.length - 1).toLowerCase();      // dengan foldernya: nama sama di folder lain tetap layer sendiri
+          if (['shp','dbf','prj','cpg'].indexOf(ext) < 0 || path.indexOf('__MACOSX') >= 0) return;
+          if (!byBase[base]) byBase[base] = { baseName: fname.slice(0, fname.length - ext.length - 1).toLowerCase(), shp: null, dbf: null, prj: null, cpg: null, type: 'buffer' };
           var entry = byBase[base];
-          if (ext === 'prj') {
-            tasks.push(file.async('string').then(function(txt) { entry.prj = txt; }));
+          if (ext === 'prj' || ext === 'cpg') {
+            tasks.push(file.async('string').then(function(txt) { entry[ext] = txt; }));
           } else {
             tasks.push(file.async('arraybuffer').then(function(buf) { entry[ext] = buf; }));
           }
         });
         Promise.all(tasks).then(function() {
           var valid = Object.keys(byBase).map(function(k){ return byBase[k]; })
-            .filter(function(e){ return e.shp && e.dbf; });
+            .filter(function(e){ e.noDB = !e.dbf; return e.shp; });
           resolve(valid);
         });
       }).catch(reject);
@@ -7865,7 +8088,7 @@ function shpLoadFiles() {
   shpSetStatus('Memproses antrian...', 'var(--mute)');
   shpSetProgress(5);
 
-  var total = valid.length, done = 0;
+  var total = valid.length, failed = [], cut = [];      // yang gagal atau terpotong disebut namanya, bukan dianggap berhasil
 
   function processNext(i) {
     if (i >= valid.length) {
@@ -7875,7 +8098,8 @@ function shpLoadFiles() {
       shpCheckReady();
       shpSetProgress(100);
       if (btn) { btn.disabled = true; btn.textContent = '⚡ Tampilkan di Peta'; btn.style.opacity = '0.4'; }
-      shpSetStatus('✓ Semua SHP berhasil dimuat', 'var(--sg,var(--sg))');
+      if (failed.length || cut.length) shpSetStatus((total - failed.length) + ' dari ' + total + ' SHP dimuat.' + (failed.length ? ' Tidak terbaca: ' + failed.join(', ') + '.' : '') + (cut.length ? ' Berkas .shp terpotong, isinya tidak lengkap: ' + cut.join(', ') + '. Salin atau unduh ulang berkasnya.' : ''), 'var(--red)');
+      else shpSetStatus('✓ Semua SHP berhasil dimuat', 'var(--sg,var(--sg))');
       try { if (_sgtLastData) { sgpRefreshCard(); sgtSampleElevations(_sgtLastData); } } catch (e) {}
       return;
     }
@@ -7886,12 +8110,15 @@ function shpLoadFiles() {
     // sebelum parsing sinkron (shp.parseShp/parseDbf) yang berat dijalankan.
     setTimeout(function() {
       shpReadEntry(entry).then(function(buffers) {
+        var before = _shpLayers.length;
+        if (buffers.shp.byteLength > 28 && new DataView(buffers.shp).getInt32(24) * 2 > buffers.shp.byteLength) cut.push(entry.baseName);
         shpParseAndRender(buffers, entry.baseName, function() {
-          done++;
+          if (_shpLayers.length === before) failed.push(entry.baseName);
           processNext(i + 1);
         });
       }).catch(function(err) {
         toast('❌ ' + entry.baseName + ': ' + err.message, 'err');
+        failed.push(entry.baseName);
         processNext(i + 1);
       });
     }, 20);
@@ -7899,16 +8126,29 @@ function shpLoadFiles() {
   processNext(0);
 }
 
+/* Kode huruf tabel DBF: isi .cpg bila ada. Tanpa .cpg, dilihat dari isinya: bila huruf beraksennya lebih banyak yang
+   tidak sah sebagai UTF-8, tabel dibaca sebagai Windows-1252 (ArcGIS dan Excel lama). */
+function _shpTextCode(b) {
+  if (b.cpg && String(b.cpg).trim()) return String(b.cpg).trim();
+  try {
+    var u = new Uint8Array(b.dbf); if ([0, 3, 87, 88, 89].indexOf(u[29]) < 0) return '';
+    var from = u[8] | u[9] << 8, x = (new TextDecoder().decode(u.subarray(from, from + 2e6)).match(/[^\x00-\x7f]/g) || []), bad = x.filter(function(c) { return c === '\ufffd'; }).length;
+    return bad > x.length - bad ? 'windows-1252' : '';
+  } catch (e) { return ''; }
+}
+
 /* Baca entry (file atau buffer) → Promise<{shp, dbf, prj}> */
 function shpReadEntry(entry) {
   if (entry.type === 'buffer') {
     // Sudah jadi ArrayBuffer (dari ZIP)
-    return Promise.resolve({ shp: entry.shp, dbf: entry.dbf, prj: entry.prj || null });
+    return Promise.resolve({ shp: entry.shp, dbf: entry.dbf, prj: entry.prj || null, cpg: entry.cpg || null });
   }
   // File object, baca dengan FileReader
   return new Promise(function(resolve, reject) {
     var readers = {}, doneCount = 0;
-    var exts = ['shp', 'dbf'];
+    var exts = ['shp'];
+    if (entry.dbf) exts.push('dbf');
+    if (entry.cpg) exts.push('cpg');
     if (entry.prj) exts.push('prj');
     exts.forEach(function(ext) {
       var reader = new FileReader();
@@ -7918,7 +8158,7 @@ function shpReadEntry(entry) {
         if (doneCount === exts.length) resolve(readers);
       };
       reader.onerror = function() { reject(new Error('Gagal membaca ' + ext)); };
-      if (ext === 'prj') reader.readAsText(entry[ext]);
+      if (ext === 'prj' || ext === 'cpg') reader.readAsText(entry[ext]);
       else reader.readAsArrayBuffer(entry[ext]);
     });
   });
@@ -7940,7 +8180,7 @@ function shpParseAndRender(buffers, baseName, callback) {
   if (buffers.dbf) {
     return Promise.all([
       Promise.resolve(shp.parseShp(buffers.shp, buffers.prj || null)),
-      Promise.resolve(shp.parseDbf(buffers.dbf))
+      Promise.resolve(shp.parseDbf(buffers.dbf, _shpTextCode(buffers)))
     ]).then(function(results) {
       return shp.combine(results);
     });
@@ -8047,7 +8287,7 @@ function shpParseAndRender(buffers, baseName, callback) {
       layersAdded++;
 
       toast('✓ ' + layerName + ', ' + feats.length.toLocaleString() + ' fitur', 'ok');
-      if (geomType === 'Point') setTimeout(function(){ toast('📍 Layer titik: tekan "Jadikan Titik" di daftar layer agar terbaca sebagai titik & muncul di Layout', 'warn'); }, 600);
+      if (geomType === 'Point' && feats.length <= 1000) setTimeout(function(){ toast('📍 Layer titik: tekan "Jadikan Titik" di daftar layer agar terbaca sebagai titik & muncul di Layout', 'warn'); }, 600);
     });
 
     if (layersAdded > 0) {
@@ -8140,6 +8380,9 @@ function _shpBuildLeafletLayer(geojson, opts, layerName) {
 
   var _hiddenFids = opts._hiddenFids || {};
   var _isKontur = heavyShp && _sgHeavy.isContour(layerName, geojson.features);
+  function dotStyle(feature) {
+    return { radius: 5, fillColor: _shpResolveOutline(opts, feature).color, color: '#fff', weight: 1.5, opacity: 1, fillOpacity: SHP_OPACITY };
+  }
   (heavyShp ? _sgHeavy.group : L.geoJSON)(geojson, {
     pane: paneNameShp,
     renderer: rendererShp,
@@ -8159,7 +8402,7 @@ function _shpBuildLeafletLayer(geojson, opts, layerName) {
       if (geomType === 'Point' || geomType === 'MultiPoint') return {};
       if (geomType === 'Polygon' || geomType === 'MultiPolygon') {
         var fill = _shpResolveFill(opts, feature);
-        var fillVal = (fill.fillStyle !== 'solid') ? _fillPatternUrl(fill.fillStyle, fill.color) : fill.color;
+        var fillVal = (fill.fillStyle !== 'solid') ? (heavyShp ? 'url(#rlpat-' + fill.fillStyle + '-' + (fill.color || '#888888').replace('#', '') + ')' : _fillPatternUrl(fill.fillStyle, fill.color)) : fill.color;
         return {
           color: outline.color, weight: outline.weight, opacity: SHP_OPACITY, dashArray: dash,
           lineJoin: 'round', lineCap: 'round',
@@ -8171,13 +8414,8 @@ function _shpBuildLeafletLayer(geojson, opts, layerName) {
         lineJoin: 'round', lineCap: 'round'
       };
     },
-    pointToLayer: function(feature, latlng) {
-      var outline = _shpResolveOutline(opts, feature);
-      return L.circleMarker(latlng, {
-        radius: 5, fillColor: outline.color, color: '#fff',
-        weight: 1.5, opacity: 1, fillOpacity: SHP_OPACITY
-      });
-    },
+    sgDot: dotStyle,
+    pointToLayer: function(feature, latlng) { return L.circleMarker(latlng, dotStyle(feature)); },
     onEachFeature: function(feature, layer) {
       var outline = _shpResolveOutline(opts, feature);
       var p = feature.properties || {};
@@ -8581,21 +8819,89 @@ function kmzLoadFile() {
   }
 }
 
-/* ── KML → GeoJSON converter (native, tanpa library tambahan) ── */
-function kmzParseAndRender(kmlText, fileName) {
+/* ── KML → GeoJSON converter (native, tanpa library tambahan) ──
+   Isi <coordinates> (bagian terbesar file) dibaca di worker menjadi larik angka; sisanya, yang tinggal kecil, diurai DOMParser
+   dan dibaca bertahap supaya layar tidak membeku. */
+var _kmzPool = null;
+/* Mandiri karena juga berjalan di worker. Hasil: teks KML dengan isi koordinat diganti nomor blok, dan angkanya. */
+function _kmzSplit(text) {
+  var n = 0, cap = Math.max(1024, text.length >> 5), xy = new Float64Array(cap * 2), z = new Float64Array(cap), pos = [0], out = [], at = 0, m;
+  var re = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<((?:[\w.-]+:)?coordinates)(?:\s[^>]*)?>([^<]*)<\/\1\s*>/g;
+  while ((m = re.exec(text))) {
+    if (!m[1]) continue;
+    var t = m[2].indexOf(', ') < 0 ? m[2] : m[2].replace(/,\s+/g, ','), a = 0, L = t.length;
+    while (a < L) {
+      while (a < L && t.charCodeAt(a) <= 32) a++;
+      var b = a; while (b < L && t.charCodeAt(b) > 32) b++;
+      if (b > a) {
+        var p = t.slice(a, b).split(','), x = parseFloat(p[0]), y = parseFloat(p[1]);
+        if (x === x && y === y) {
+          if (n === cap) { cap *= 2; var q = new Float64Array(cap * 2); q.set(xy); xy = q; q = new Float64Array(cap); q.set(z); z = q; }
+          xy[2 * n] = x; xy[2 * n + 1] = y; z[n++] = p.length > 2 ? parseFloat(p[2]) : NaN;
+        }
+      }
+      a = b;
+    }
+    out.push(text.slice(at, m.index), '<' + m[1] + '>' + (pos.length - 1) + '</' + m[1] + '>'); at = re.lastIndex; pos.push(n);
+  }
+  out.push(text.slice(at));
+  return { xml: out.join(''), pos: Uint32Array.from(pos), xy: xy.slice(0, 2 * n), z: z.slice(0, n) };
+}
+
+/* Geometri satu Placemark sebagai nomor blok koordinat. MultiGeometry menghasilkan satu fitur per jenis, tidak ada bagian yang dibuang. */
+function _kmzShapes(pm, pos) {
+  function blk(el) { return el ? parseInt(el.textContent, 10) : -1; }
+  function len(b) { return b >= 0 ? pos[b + 1] - pos[b] : 0; }
+  var out = [], ln = [], pg = [];
+  pm.querySelectorAll('Point coordinates').forEach(function(c) { var b = blk(c); if (len(b)) out.push({ t: 4, b: [b], h: [0] }); });
+  pm.querySelectorAll('LineString coordinates').forEach(function(c) { var b = blk(c); if (len(b) > 1) ln.push(b); });
+  if (ln.length) out.push({ t: ln.length > 1 ? 1 : 0, b: ln, h: ln.map(function() { return 0; }) });
+  pm.querySelectorAll('Polygon').forEach(function(p) {
+    var o = blk(p.querySelector('outerBoundaryIs coordinates') || p.querySelector('coordinates')); if (len(o) < 3) return;
+    var r = [o]; p.querySelectorAll('innerBoundaryIs coordinates').forEach(function(c) { var b = blk(c); if (len(b) > 2) r.push(b); }); pg.push(r);
+  });
+  pm.querySelectorAll('LinearRing').forEach(function(r) { if (r.closest('Polygon')) return; var b = blk(r.querySelector('coordinates')); if (len(b) > 2) pg.push([b]); });
+  if (pg.length) { var s = { t: pg.length > 1 ? 3 : 2, b: [], h: [] }; pg.forEach(function(r) { r.forEach(function(b, k) { s.b.push(b); s.h.push(k ? 1 : 0); }); }); out.push(s); }
+  return out;
+}
+
+/* Satukan blok koordinat menjadi geometri GeoJSON (daftar koordinatnya dibuat saat dibaca) */
+function _kmzBuild(S, d) {
+  var np = 0, nv = 0, n = S.length, hasZ = false;
+  S.forEach(function(s) { s.b.forEach(function(b) { np++; nv += s.t === 4 ? 1 : d.pos[b + 1] - d.pos[b]; }); });
+  var o = { n: n, multi: new Uint8Array(n), fp: new Uint32Array(n + 1), pp: new Uint32Array(np + 1), ho: new Uint8Array(np), xy: new Float64Array(nv * 2), z: new Float64Array(nv) }, p = 0, j = 0;
+  S.forEach(function(s, i) {
+    o.multi[i] = s.t; o.fp[i] = p;
+    s.b.forEach(function(b, k) { var a = d.pos[b], e = s.t === 4 ? a + 1 : d.pos[b + 1]; o.ho[p] = s.h[k]; o.pp[p++] = j; o.xy.set(d.xy.subarray(2 * a, 2 * e), 2 * j); o.z.set(d.z.subarray(a, e), j); j += e - a; });
+  });
+  o.fp[n] = p; o.pp[p] = j;
+  for (var i = 0; i < nv && !hasZ; i++) hasZ = o.z[i] === o.z[i];
+  if (!hasZ) o.z = null;
+  var st = new _sgHeavy.Store(o); return S.map(function(s, i) { return _sgHeavy.lazy(st, i); });
+}
+
+async function kmzParseAndRender(kmlText, fileName) {
   try {
+    var data = null;
+    if (kmlText.length > 300000 && window.SGPerf && SGPerf.canWork) {
+      _kmzPool = _kmzPool || SGPerf.pool(_kmzSplit);
+      try { data = await _kmzPool.run([kmlText]); } catch (e) { console.warn('[KML] worker dilewati:', e); }
+    }
+    data = data || _kmzSplit(kmlText); kmlText = null;
     var parser = new DOMParser();
-    var kmlDoc = parser.parseFromString(kmlText, 'text/xml');
+    var kmlDoc = parser.parseFromString(data.xml, 'text/xml');
     var parseErr = kmlDoc.querySelector('parsererror');
     if (parseErr) throw new Error('KML tidak valid: ' + parseErr.textContent.slice(0, 100));
 
-    var features = [];
-    var placemarks = kmlDoc.querySelectorAll('Placemark');
+    var shapes = [], propsOf = [];
+    var placemarks = kmlDoc.querySelectorAll('Placemark'), tick = performance.now();
 
-    placemarks.forEach(function(pm) {
-      var name = kmzText(pm, 'name') || '';
-      var description = kmzText(pm, 'description') || '';
-      var props = { name: name, description: description };
+    for (var pi = 0; pi < placemarks.length; pi++) {
+      var pm = placemarks[pi];
+      if (performance.now() - tick > 12) { kmzSetProgress(60 + Math.round(20 * pi / placemarks.length)); await _tifYield(); tick = performance.now(); }
+      var found = _kmzShapes(pm, data.pos);
+      if (!found.length) continue;
+      var props = { name: kmzText(pm, 'name') || '', description: kmzText(pm, 'description') || '' };
 
       // Kumpulkan extended data
       pm.querySelectorAll('Data, SimpleData').forEach(function(d) {
@@ -8603,19 +8909,17 @@ function kmzParseAndRender(kmlText, fileName) {
         var v = kmzText(d, 'value') || d.textContent.trim();
         if (k) props[k] = v;
       });
+      // Baca <altitudeMode> (clampToGround/relativeToGround/absolute) dari elemen geometri,
+      // menentukan apakah nilai Z pada koordinat berarti ketinggian sungguhan atau harus diabaikan.
+      var altModeEl = pm.querySelector('Point > altitudeMode, LineString > altitudeMode, Polygon > altitudeMode, LinearRing > altitudeMode');
+      props.altitudeMode = altModeEl ? altModeEl.textContent.trim() : 'clampToGround'; // default KML
+      found.forEach(function(s, k) { shapes.push(s); propsOf.push(k ? Object.assign({}, props) : props); });
+    }
 
-      // Coba semua tipe geometri
-      var geom = kmzGeom(pm);
-      if (geom) {
-        // Baca <altitudeMode> (clampToGround/relativeToGround/absolute) dari elemen geometri,
-        // menentukan apakah nilai Z pada koordinat berarti ketinggian sungguhan atau harus diabaikan.
-        var altModeEl = pm.querySelector('Point > altitudeMode, LineString > altitudeMode, Polygon > altitudeMode, LinearRing > altitudeMode');
-        props.altitudeMode = altModeEl ? altModeEl.textContent.trim() : 'clampToGround'; // default KML
-        features.push({ type: 'Feature', geometry: geom, properties: props });
-      }
-    });
+    if (!shapes.length) throw new Error('Tidak ada fitur (Placemark) yang dapat dibaca dari file KML ini');
 
-    if (!features.length) throw new Error('Tidak ada fitur (Placemark) yang dapat dibaca dari file KML ini');
+    var features = _kmzBuild(shapes, data).map(function(g, i) { return { type: 'Feature', geometry: g, properties: propsOf[i] }; });
+    kmlDoc = placemarks = data = null;
 
     var geojson = { type: 'FeatureCollection', features: features };
 
@@ -8683,99 +8987,6 @@ function kmzParseAndRender(kmlText, fileName) {
 function kmzText(el, tag) {
   var child = el.querySelector(tag);
   return child ? child.textContent.trim() : null;
-}
-
-/* ── Helper: parse koordinat "lon,lat[,alt] lon,lat..." → array [[lon,lat,alt],...] ── */
-function kmzCoords(el, tag) {
-  var coordEl = el.querySelector(tag || 'coordinates');
-  if (!coordEl) return null;
-  var raw = coordEl.textContent.trim();
-  var pairs = raw.split(/\s+/).filter(Boolean);
-  var coords = pairs.map(function(p) {
-    var parts = p.split(',');
-    var lon = parseFloat(parts[0]);
-    var lat = parseFloat(parts[1]);
-    var alt = parts.length > 2 ? parseFloat(parts[2]) : NaN;
-    if (isNaN(lon) || isNaN(lat)) return null;
-    return isNaN(alt) ? [lon, lat] : [lon, lat, alt];
-  }).filter(Boolean);
-  return coords.length ? coords : null;
-}
-
-/* ── Helper: ekstrak geometri dari Placemark ── */
-function kmzGeom(pm) {
-  // Point
-  var pt = pm.querySelector('Point coordinates');
-  if (pt) {
-    var parts = pt.textContent.trim().split(',');
-    var lon = parseFloat(parts[0]), lat = parseFloat(parts[1]);
-    var alt = parts.length > 2 ? parseFloat(parts[2]) : NaN;
-    if (!isNaN(lon) && !isNaN(lat)) {
-      return { type: 'Point', coordinates: isNaN(alt) ? [lon, lat] : [lon, lat, alt] };
-    }
-  }
-
-  // LineString
-  var ls = pm.querySelector('LineString');
-  if (ls) {
-    var coords = kmzCoords(ls);
-    if (coords && coords.length >= 2) return { type: 'LineString', coordinates: coords };
-  }
-
-  // LinearRing (as Polygon)
-  var lr = pm.querySelector('LinearRing');
-  if (lr && !pm.querySelector('Polygon')) {
-    var coords = kmzCoords(lr);
-    if (coords && coords.length >= 3) return { type: 'Polygon', coordinates: [coords] };
-  }
-
-  // Polygon
-  var poly = pm.querySelector('Polygon');
-  if (poly) {
-    var outer = poly.querySelector('outerBoundaryIs coordinates') ||
-                poly.querySelector('outerBoundaryIs LinearRing coordinates');
-    if (!outer) outer = poly.querySelector('coordinates');
-    if (outer) {
-      var rawO = outer.textContent.trim().split(/\s+/).filter(Boolean).map(function(p){
-        var parts = p.split(',');
-        var lon = parseFloat(parts[0]), lat = parseFloat(parts[1]);
-        var alt = parts.length > 2 ? parseFloat(parts[2]) : NaN;
-        return isNaN(alt) ? [lon, lat] : [lon, lat, alt];
-      }).filter(function(c){ return !isNaN(c[0]) && !isNaN(c[1]); });
-      if (rawO.length >= 3) {
-        var rings = [rawO];
-        poly.querySelectorAll('innerBoundaryIs coordinates').forEach(function(inner) {
-          var rawI = inner.textContent.trim().split(/\s+/).filter(Boolean).map(function(p){
-            var parts = p.split(',');
-            var lon = parseFloat(parts[0]), lat = parseFloat(parts[1]);
-            var alt = parts.length > 2 ? parseFloat(parts[2]) : NaN;
-            return isNaN(alt) ? [lon, lat] : [lon, lat, alt];
-          }).filter(function(c){ return !isNaN(c[0]) && !isNaN(c[1]); });
-          if (rawI.length >= 3) rings.push(rawI);
-        });
-        return { type: 'Polygon', coordinates: rings };
-      }
-    }
-  }
-
-  // MultiGeometry, rekursif (ambil geometri pertama yang valid)
-  var multi = pm.querySelector('MultiGeometry');
-  if (multi) {
-    var childGeoms = [];
-    ['Point','LineString','Polygon'].forEach(function(tag) {
-      multi.querySelectorAll(tag).forEach(function(child) {
-        // Buat Placemark tiruan untuk dipanggil rekursif
-        var dummy = document.createElement('Placemark');
-        dummy.appendChild(child.cloneNode(true));
-        var g = kmzGeom(dummy);
-        if (g) childGeoms.push(g);
-      });
-    });
-    if (childGeoms.length === 1) return childGeoms[0];
-    if (childGeoms.length > 1) return { type: 'GeometryCollection', geometries: childGeoms };
-  }
-
-  return null;
 }
 
 /* ── Update daftar layer KMZ di panel ── */
@@ -11475,16 +11686,12 @@ function _dxfEntityToFeatures(entity, xform, ctx) {
 
 
 function _dxfHasElevationData(features) {
-  var vals = [];
-  (features || []).forEach(function(f) {
+  var n = 0, seen = {}, kinds = 0;      // berhenti begitu ada tiga nilai dengan dua elevasi berbeda
+  function add(v) { n++; var k = v.toFixed(2); if (!seen[k]) { seen[k] = true; kinds++; } return n >= 3 && kinds >= 2; }
+  return (features || []).some(function(f) {
     var p = f.properties || {};
-    if (Array.isArray(p.zList)) vals = vals.concat(p.zList);
-    else if (typeof p.elevation === 'number' && !isNaN(p.elevation)) vals.push(p.elevation);
+    return Array.isArray(p.zList) ? p.zList.some(add) : typeof p.elevation === 'number' && !isNaN(p.elevation) && add(p.elevation);
   });
-  if (vals.length < 3) return false;
-  var uniq = {};
-  vals.forEach(function(v){ uniq[v.toFixed(2)] = true; });
-  return Object.keys(uniq).length >= 2;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -12231,6 +12438,39 @@ function dxfConvertToTif(layerId) {
   }, 30);
 }
 
+/* Teks DXF → fitur GeoJSON. Dipakai di worker maupun, bila worker tidak tersedia, di thread utama. */
+function _dxfRead(text, crsMode, zone, isSouth) {
+  var dxf = new DxfParser().parseSync(text), sample = [], sampleN = 0;   // sampel koordinat mentah untuk cek kewajaran
+  var xform = crsMode === 'wgs84' ? function(x, y) { return [x, y]; } : function(x, y) {
+    if (sample.length < 800 && isFinite(x) && isFinite(y) && (sampleN++ % 25) === 0) sample.push([x, y]);
+    return _utmToLonLat(x, y, zone, isSouth);
+  };
+  var entities = (dxf && dxf.entities) || [], features = [], skipped = 0, types = {};
+  var ctx = { blocks: (dxf && dxf.blocks) || {}, depth: 0, budget: { left: 3000000 }, stat: { expanded: 0, empty: 0, missing: 0, depth: 0, budget: 0 } };
+  try { types = _dxfScanEntityTypes(text); } catch (e) { console.warn('[DXF] scan tipe gagal', e); }
+  for (var i = 0; i < entities.length; i++) {
+    try { var fs = _dxfEntityToFeatures(entities[i], xform, ctx); for (var j = 0; j < fs.length; j++) features.push(fs[j]); }
+    catch (e) { skipped++; console.warn('[DXF] Skip entity', entities[i] && entities[i].type, e.message); }
+    entities[i] = features.length ? null : { type: entities[i] && entities[i].type };      // hasil parse mentah dilepas sedikit demi sedikit
+  }
+  return { features: features, sample: sample, types: types, stat: ctx.stat, skipped: skipped,
+    kinds: features.length ? '' : Array.from(new Set(entities.map(function(e) { return e.type; }))).join(', ') };
+}
+var _dxfPool = null;
+/* Baca file DXF di worker; koordinatnya kembali sebagai larik angka padat, bukan jutaan larik kecil */
+function _dxfReadFile(file, crsMode, zone, isSouth) {
+  function here() { return file.text().then(function(t) { return new Promise(function(r) { setTimeout(r, 20); }).then(function() { return _dxfRead(t, crsMode, zone, isSouth); }); }); }
+  if (!window._sgHeavy || !window._dxfReaderSrc || !window.SGPerf || !SGPerf.canWork || file.size < 500000) return here();
+  _dxfPool = _dxfPool || SGPerf.pool({ toString: function() {
+    return '(function(){' + _dxfReaderSrc() + _sgHeavy.packSrc() +
+      '\nreturn function(file,mode,zone,south,lib){if(!self.DxfParser)importScripts(lib);var r=_dxfRead(new FileReaderSync().readAsText(file),mode,zone,south),d=pack(r.features.map(function(f){return f.geometry;}));' +
+      'd.props=r.features.map(function(f){return f.properties;});d.info={sample:r.sample,types:r.types,stat:r.stat,skipped:r.skipped,kinds:r.kinds};return d;};})()';
+  } });
+  return _dxfPool.run([file, crsMode, zone, isSouth, 'https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.min.js']).then(function(d) {
+    var g = _sgHeavy.unpack(d); d.info.features = d.props.map(function(p, i) { return { type: 'Feature', properties: p, geometry: g[i] }; }); return d.info;
+  }, function(e) { console.warn('[DXF] worker dilewati:', e); return here(); });
+}
+
 function dxfLoadFile() {
   if (!_dxfFile) return;
   if (!_map) { toast('Peta belum terbuka, buka tab Pemetaan dulu', 'err'); return; }
@@ -12285,47 +12525,15 @@ function dxfLoadFile() {
     toast('Proses DXF timeout, coba file yang lebih kecil atau sederhanakan gambar CAD-nya', 'err');
   }, Math.max(45000, Math.min(fileSizeMB * 2500, 600000)));
 
-  var reader = new FileReader();
-  reader.onload = function(e) {
-    // Beri browser satu frame untuk repaint status/progress sebelum parseSync (sinkron & berat) dijalankan
-    setTimeout(function() {
+  var crsMode = (document.getElementById('dxf-crs-select') || {}).value || 'wgs84';
+  var zone = parseInt((document.getElementById('dxf-utm-zone') || {}).value || '49', 10);
+  var isSouth = crsMode === 'utm-s';
+  dxfSetStatus('Mengurai entitas DXF...', 'var(--mute)');
+  dxfSetProgress(45);
+  _dxfReadFile(_dxfFile, crsMode, zone, isSouth).then(function(read) {
     if (watchdogDxfDone) return;
     try {
-      dxfSetStatus('Mengurai entitas DXF...', 'var(--mute)');
-      dxfSetProgress(45);
-      var parser = new DxfParser();
-      var dxf = parser.parseSync(e.target.result);
-
-      var crsMode = (document.getElementById('dxf-crs-select') || {}).value || 'wgs84';
-      var zone = parseInt((document.getElementById('dxf-utm-zone') || {}).value || '49', 10);
-      var isSouth = crsMode === 'utm-s';
-      var xform;
-      var _dxfRawSample = [], _dxfSampleN = 0;   // sampel koordinat mentah untuk cek kewajaran
-      if (crsMode === 'wgs84') {
-        xform = function(x, y) { return [x, y]; };
-      } else {
-        xform = function(x, y) {
-          if (_dxfRawSample.length < 800 && isFinite(x) && isFinite(y) && (_dxfSampleN++ % 25) === 0) _dxfRawSample.push([x, y]);
-          return _utmToLonLat(x, y, zone, isSouth);
-        };
-      }
-
-      var entities = (dxf && dxf.entities) || [];
-      var features = [];
-      var skipped = 0;
-      var _dxfCtx = { blocks: (dxf && dxf.blocks) || {}, depth: 0, budget: { left: 3000000 },
-                      stat: { expanded: 0, empty: 0, missing: 0, depth: 0, budget: 0 } };
-      var _dxfRawTypes = {};
-      try { _dxfRawTypes = _dxfScanEntityTypes(e.target.result); } catch (scanErr) { console.warn('[DXF] scan tipe gagal', scanErr); }
-      entities.forEach(function(ent) {
-        try {
-          var _fs = _dxfEntityToFeatures(ent, xform, _dxfCtx);
-          for (var _fi = 0; _fi < _fs.length; _fi++) features.push(_fs[_fi]);
-        } catch(entErr) {
-          skipped++;
-          console.warn('[DXF] Skip entity', ent && ent.type, entErr.message);
-        }
-      });
+      var features = read.features, skipped = read.skipped, _dxfRawSample = read.sample, _dxfRawTypes = read.types, entityTypesForError = read.kinds;
       if (skipped > 0) console.info('[DXF] ' + skipped + ' entity dilewati karena error');
       /* Laporan: apa yang TIDAK terbaca */
       var _dxfReportTxt = '', _dxfUnsup = [];
@@ -12336,21 +12544,12 @@ function dxfLoadFile() {
         console.warn('[DXF] Tipe entitas yang tidak terbaca:', _dxfUnsup);
       }
       if (_dxfRawTypes.HATCH) _dxfReportTxt += ' · 💡 centang "Mode detail penuh (tile)" agar HATCH & teks tampil';
-      var _st = _dxfCtx.stat;
+      var _st = read.stat;
       if (_st.expanded) _dxfReportTxt += ' · ' + _st.expanded.toLocaleString('id-ID') + ' blok dibuka';
       if (_st.missing) _dxfReportTxt += ' · ⚠ ' + _st.missing.toLocaleString('id-ID') + ' blok tidak ditemukan';
       if (_st.budget) _dxfReportTxt += ' · ⚠ isi blok dipotong (terlalu banyak)';
       console.info('[DXF] blok:', _st, 'tipe di file:', _dxfRawTypes);
 
-      // Simpan info tipe entitas dulu (untuk pesan error jika perlu) SEBELUM
-      // membebaskan referensi dxf/entities mentah dari memory.
-      var entityTypesForError = features.length ? null : [...new Set(entities.map(function(e){return e.type;}))].join(', ');
-
-      // Bebaskan hasil parse mentah (AST DXF + entities) sesegera mungkin,
-      // untuk file besar ini bisa berupa ratusan MB yang tidak lagi diperlukan
-      // setelah dikonversi jadi GeoJSON features, biar garbage collector bisa
-      // membebaskannya sebelum tahap render (yang juga butuh memory besar).
-      dxf = null; entities = null;
 
       clearTimeout(watchdogDxf);
 
@@ -12481,16 +12680,15 @@ function dxfLoadFile() {
       if (btn) { btn.disabled = false; btn.textContent = '⚡ Tampilkan di Peta'; btn.style.opacity = '1'; }
       toast('Gagal membaca DXF, pastikan file valid dan berisi koordinat', 'err');
     }
-    }, 20);
-  };
-  reader.onerror = function() {
+  }).catch(function(err) {
     clearTimeout(watchdogDxf);
-    dxfSetStatus('❌ Gagal membaca file dari disk.', 'var(--red)');
+    if (watchdogDxfDone) return;
+    console.error('DXF parse error:', err);
+    dxfSetStatus('❌ Gagal membaca file: ' + (err && err.message || err), 'var(--red)');
     dxfSetProgress(0);
     if (btn) { btn.disabled = false; btn.textContent = '⚡ Tampilkan di Peta'; btn.style.opacity = '1'; }
-    toast('Gagal membaca file DXF dari disk', 'err');
-  };
-  reader.readAsText(_dxfFile);
+    toast('Gagal membaca DXF, pastikan file valid dan berisi koordinat', 'err');
+  });
 }
 
 
@@ -16295,7 +16493,66 @@ async function tifReadGeoTIFFBrowser(file, opt, progress) {
   for (k = 0; k < nOutBands; k++) { var fl = new Float32Array(outW * outH); fl.fill(NaN); flats.push(fl); }
   var alphaFlat = hasAlpha ? new Float32Array(outW * outH) : null;
 
+  /* Ortofoto berkompresi JPEG (umum dari drone): tiap blok didekode dekoder JPEG bawaan browser, jauh lebih cepat dari versi JavaScript */
+  var browserJpg = photometric === 6 && spp === 3 && bits === 8 && fd.Compression === 7 && fd.PlanarConfiguration !== 2 && typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined';
+  async function readJpeg(y0, y1) {
+    var tw = image.getTileWidth(), th = image.getTileHeight(), nx = Math.ceil(W / tw), rows = y1 - y0, jobs = [], outs = [0, 1, 2].map(function() { return new Uint8Array(W * rows); });
+    var off = fd.TileOffsets || fd.StripOffsets, cnt = fd.TileByteCounts || fd.StripByteCounts, tab = fd.JPEGTables ? new Uint8Array(fd.JPEGTables) : null;
+    var cv = new OffscreenCanvas(tw, th), cx = cv.getContext('2d', { willReadFrequently: true });
+    for (var ty = Math.floor(y0 / th); ty * th < y1; ty++) for (var tx = 0; tx < nx; tx++) (function(tx, ty) {
+      var i = ty * nx + tx, a = +off[i], n = +cnt[i]; if (!n) throw new Error('blok kosong');
+      var parts = tab && tab.length > 4 ? [tab.subarray(0, tab.length - 2), file.slice(a + 2, a + n)] : [file.slice(a, a + n)];
+      jobs.push(createImageBitmap(new Blob(parts, { type: 'image/jpeg' }), { colorSpaceConversion: 'none' }).then(function(b) {
+        var left = tx * tw, top = ty * th, w = Math.min(tw, W - left), r0 = Math.max(0, y0 - top), r1 = Math.min(th, y1 - top), O = outs[0], G = outs[1], B = outs[2];
+        if (b.width < w || b.height < Math.min(th, H - top)) throw new Error('ukuran blok tidak cocok');
+        cx.drawImage(b, 0, 0); b.close(); var d = cx.getImageData(0, r0, w, r1 - r0).data, q = 0;
+        for (var r = r0; r < r1; r++) for (var p = (top + r - y0) * W + left, e = p + w; p < e; p++, q += 4) { O[p] = d[q]; G[p] = d[q + 1]; B[p] = d[q + 2]; }
+      }));
+    })(tx, ty);
+    await Promise.all(jobs); return outs;
+  }
+
+  /* Blok yang isinya seragam (band sejajar, tipe angka sama, urutan byte cocok) disalin langsung sebagai larik angka;
+     readRasters membacanya satu nilai demi satu nilai. Selain itu tetap memakai readRasters. */
+  var Kind = ({ 8: { 1: Uint8Array, 2: Int8Array }, 16: { 1: Uint16Array, 2: Int16Array }, 32: { 1: Uint32Array, 2: Int32Array, 3: Float32Array }, 64: { 3: Float64Array } }[bits] || {})[sfmt || 1], decoder = null;
+  var direct = !!Kind && !needsRGBConv && (bits === 8 || image.littleEndian) && (spp === 1 || fd.PlanarConfiguration !== 2) && typeof image.getTileOrStrip === 'function';
+  for (k = 1; direct && k < spp; k++) if (image.getBitsPerSample(k) !== bits || (image.getSampleFormat(k) || 1) !== (sfmt || 1)) direct = false;
+  /* Isi blok tanpa kompresi atau Deflate dibuka fungsi bawaan browser; jenis lain (LZW, LERC, ...) lewat geotiff.js */
+  var comp = fd.Compression || 1, pred = fd.Predictor || 1, plain = (comp === 1 || comp === 8 || comp === 32946) && (comp === 1 || typeof DecompressionStream !== 'undefined') && (pred === 1 || pred === 2 || (pred === 3 && Kind === Float32Array));
+  var bOff = fd.TileOffsets || fd.StripOffsets, bCnt = fd.TileByteCounts || fd.StripByteCounts, chunk = { a: 0, b: new Uint8Array(0) };
+  async function block(tx, ty, tw, th, nx) {
+    if (!plain) return (await image.getTileOrStrip(tx, ty, 0, pool || decoder)).data;
+    var i = ty * nx + tx, a = +bOff[i], n = +bCnt[i], raw = a >= chunk.a && a + n <= chunk.a + chunk.b.length ? chunk.b.subarray(a - chunk.a, a - chunk.a + n) : new Uint8Array(await file.slice(a, a + n).arrayBuffer());
+    if (comp !== 1) { var ds = new DecompressionStream('deflate'), wr = ds.writable.getWriter(); wr.write(raw).catch(function() {}); wr.close().catch(function() {}); raw = new Uint8Array(await new Response(ds.readable).arrayBuffer()); }
+    else raw = raw.slice();
+    if (pred === 1) return raw.buffer;
+    var rowN = tw * spp, z = Kind.BYTES_PER_ELEMENT, R = Math.floor(raw.length / (rowN * z)), r, q, e;
+    if (pred === 2) { var v = new Kind(raw.buffer); for (r = 0; r < R; r++) for (q = r * rowN + spp, e = (r + 1) * rowN; q < e; q++) v[q] += v[q - spp]; return raw.buffer; }
+    var out = new Uint8Array(raw.length), L = rowN * z;
+    for (r = 0; r < R; r++) { for (q = r * L + spp, e = (r + 1) * L; q < e; q++) raw[q] += raw[q - spp]; for (q = 0; q < rowN; q++) for (var b = 0; b < z; b++) out[r * L + z * q + b] = raw[r * L + (z - b - 1) * rowN + q]; }
+    return out.buffer;
+  }
+  async function readBlocks(y0, y1, samples) {
+    var tw = image.getTileWidth(), th = image.getTileHeight(), nx = Math.ceil(W / tw), rows = y1 - y0, jobs = [];
+    var outs = samples.map(function() { return new Kind(W * rows); });
+    var t0 = Math.floor(y0 / th) * nx, t1 = Math.min(bOff ? bOff.length : 0, Math.ceil(y1 / th) * nx);
+    if (plain) {      /* blok yang berurutan di file dibaca sekali jalan */
+      var lo = Infinity, hi = 0, sum = 0; for (var bi = t0; bi < t1; bi++) { if (!+bCnt[bi]) throw new Error('blok kosong'); lo = Math.min(lo, +bOff[bi]); hi = Math.max(hi, +bOff[bi] + +bCnt[bi]); sum += +bCnt[bi]; }
+      chunk = hi - lo <= sum * 1.5 + 65536 ? { a: lo, b: new Uint8Array(await file.slice(lo, hi).arrayBuffer()) } : { a: 0, b: new Uint8Array(0) };
+    } else if (!pool && !decoder) decoder = await GeoTIFF.getDecoder(fd);
+    for (var ty = Math.floor(y0 / th); ty * th < y1; ty++) for (var tx = 0; tx < nx; tx++) jobs.push((function(tx, ty) { return block(tx, ty, tw, th, nx).then(function(data) {
+      var a = new Kind(data, 0, Math.floor(data.byteLength / Kind.BYTES_PER_ELEMENT)), left = tx * tw, top = ty * th, w = Math.min(tw, W - left), r0 = Math.max(0, y0 - top), r1 = Math.min(th, y1 - top);
+      if (a.length < ((r1 - 1) * tw + w) * spp) throw new Error('isi blok tidak lengkap');
+      for (var r = r0; r < r1; r++) for (var s = 0; s < outs.length; s++) {
+        var o = outs[s], p = (top + r - y0) * W + left, q = r * tw * spp + samples[s];
+        if (spp === 1) o.set(a.subarray(q, q + w), p); else for (var e = p + w; p < e; p++, q += spp) o[p] = a[q];
+      }
+    }); })(tx, ty));
+    await Promise.all(jobs); return outs;
+  }
+
   async function readWin(y0, y1, samples, asRGB) {
+    if (direct && !asRGB) { try { return await readBlocks(y0, y1, samples); } catch (e) { console.warn('[TIF] baca blok langsung dilewati:', e); direct = false; } }
     var o = { window: [0, y0, W, y1], interleave: asRGB ? true : false };
     if (!asRGB) o.samples = samples;
     if (pool) o.pool = pool;
@@ -16361,12 +16618,17 @@ async function tifReadGeoTIFFBrowser(file, opt, progress) {
     var y1 = Math.min(H, y0 + bandRows), rows = y1 - y0;
     progress(0.05 + 0.65 * (y0 / H), 'Membaca blok ' + (Math.floor(y0 / bandRows) + 1) + '/' + Math.ceil(H / bandRows) + ' (' + W.toLocaleString() + '×' + H.toLocaleString() + ' px' + (f > 1 ? ', diringkas ×' + f : '') + ')...');
     if (needsRGBConv) {
+      var three = null;
+      if (browserJpg) { try { three = await readJpeg(y0, y1); } catch (e) { console.warn('[TIF] dekoder JPEG browser dilewati:', e); browserJpg = false; } }
+      if (three) { for (k = 0; k < 3; k++) aggregate(three[k], rows, y0, flats[k], false); }
+      else {
       var rgb = await readWin(y0, y1, null, true);
       var npx = W * rows;
       for (k = 0; k < 3; k++) {
         var tmp = new Uint8Array(npx);
         for (var pi = 0, pj = k; pi < npx; pi++, pj += 3) tmp[pi] = rgb[pj];
         aggregate(tmp, rows, y0, flats[k], false);
+      }
       }
     } else if (isRGB) {
       var smp = hasAlpha ? [0, 1, 2, 3] : [0, 1, 2];
@@ -16468,6 +16730,30 @@ async function tifReadGeoTIFFBrowser(file, opt, progress) {
   };
 }
 
+/* Pembacaan utama di worker, sehingga peta tetap bisa digeser selama file dibaca. Penentuan CRS tetap di halaman karena
+   bisa perlu mengambil definisi EPSG atau bertanya ke pengguna. */
+function _tifReadAway(file, opt, progress) {
+  if (!window.SGPerf || !SGPerf.canWork) return tifReadGeoTIFFBrowser(file, opt, progress);
+  return new Promise(function(ok, no) {
+    var src = 'importScripts("https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js","https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js");var window=self,answer=null;self.SGPerf={size:' + SGPerf.size + '};' +
+      [_tifYield, _tifGcd, _tifAutoBudget, _tifReproject, tifReadGeoTIFFBrowser].join('\n') +
+      '\nfunction _tifDetectCRS(g,b){return new Promise(function(ok,no){answer=[ok,no];postMessage({ask:[g,b]});});}' +
+      '\nonmessage=function(e){var d=e.data;if(d.crs)return answer[0](d.crs);if(d.no)return answer[1](new Error(d.no));' +
+      'tifReadGeoTIFFBrowser(d.file,d.opt,function(f,m){postMessage({f:f,m:m});}).then(function(r){postMessage({r:r},r.values.map(function(v){return v[0].buffer;}));},function(x){postMessage({e:String(x&&x.message||x)});});};';
+    var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url);
+    function end() { w.terminate(); URL.revokeObjectURL(url); }
+    w.onmessage = function(e) {
+      var d = e.data;
+      if (d.ask) _tifDetectCRS(d.ask[0], d.ask[1]).then(function(c) { w.postMessage({ crs: c }); }, function(x) { w.postMessage({ no: x && x.message || String(x) }); });
+      else if (d.r) { end(); ok(d.r); }
+      else if (d.e) { end(); no(new Error(d.e)); }
+      else if (progress) progress(d.f, d.m);
+    };
+    w.onerror = function(e) { end(); console.warn('[TIF] worker dilewati:', e && e.message); tifReadGeoTIFFBrowser(file, opt, progress).then(ok, no); };
+    w.postMessage({ file: file, opt: Object.assign({}, opt, { budget: (opt && opt.budget) || _tifAutoBudget() }) });
+  });
+}
+
 /* ── Load & render ke peta (browser-only) ── */
 function tifLoadFile() {
   if (!_tifFile) return;
@@ -16500,7 +16786,7 @@ function tifLoadFile() {
       _clr = _tifParseClr(txt);
       if (!_clr) toast('File .clr tidak berisi baris "nilai R G B", palet diabaikan', 'warn');
     }
-    return tifReadGeoTIFFBrowser(_tifFile, { budget: budget, mode: _clr ? 'nearest' : mode }, function(frac, msg) {
+    return _tifReadAway(_tifFile, { budget: budget, mode: _clr ? 'nearest' : mode }, function(frac, msg) {
       tifSetProgress(Math.max(3, Math.min(97, Math.round(frac * 100))));
       if (msg) tifSetStatus(msg, 'var(--mute)');
     });
@@ -16943,6 +17229,41 @@ async function _pngEncode(rgba, w, h) {
 
 window._pngDroneLayers = window._pngDroneLayers || [];
 
+/* Dekode, proyeksi, dan pembuatan gambar tampilan satu foto. job: {file, W, H, kind, f, wf, def, budget} */
+async function _pngMake(job, prog) {
+  var img = null, how = '', W = job.W, H = job.H;
+  if (job.kind === 'png' && typeof DecompressionStream !== 'undefined' && typeof ReadableStream !== 'undefined') {
+    var hd = new Uint8Array(await job.file.slice(0, 33).arrayBuffer());
+    if (!hd[28]) {
+      try { prog(0.05, 'Membaca PNG secara streaming (' + (job.file.size / 1048576).toFixed(0) + ' MB)...'); img = await _pngStreamDecode(job.file, W, H, hd[24], hd[25], job.f, prog); how = 'streaming'; }
+      catch (e) { console.warn('[PNG] stream gagal, pakai dekoder browser:', e); img = null; }
+    }
+  }
+  if (!img) { img = await _pngBitmapDecode(job.file, { w: W, h: H }, job.f, prog); how = 'dekoder browser'; }
+  img.W = W; img.H = H; img.f = img.f || job.f; if (!img.kx) { img.kx = img.w / W; img.ky = img.h / H; }
+  prog(0.72, 'Memproyeksikan ke peta...');
+  var wr = await _pngWarpToMercator(img, job.wf, job.def ? proj4('EPSG:4326', job.def) : null, job.budget, prog);
+  img.rgba = null;
+  prog(0.93, 'Membuat gambar tampilan (' + wr.w + '×' + wr.h + ')...');
+  await _tifYield();
+  var blob = await _pngEncode(wr.rgba, wr.w, wr.h);
+  return { blob: blob, bounds: wr.bounds, how: how, w: img.w, h: img.h, f: img.f };
+}
+/* Foto diproses di worker supaya peta tetap bisa digeser selama menunggu; bila worker gagal, di halaman seperti biasa */
+function _pngMakeAway(job, prog) {
+  if (typeof OffscreenCanvas === 'undefined' || !window.SGPerf || !SGPerf.canWork) return _pngMake(job, prog);
+  return new Promise(function(ok, no) {
+    var src = 'importScripts("https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js");var _PNG_MAXSIDE=' + _PNG_MAXSIDE + ';' +
+      [_tifYield, _pngStreamDecode, _pngBitmapDecode, _pngWarpToMercator, _pngEncode, _pngMake].join('\n') +
+      '\nonmessage=function(e){_pngMake(e.data,function(f,m){postMessage({f:f,m:m});}).then(function(r){postMessage({r:r});},function(x){postMessage({e:String(x&&x.message||x)});});};';
+    var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url);
+    function end() { w.terminate(); URL.revokeObjectURL(url); }
+    w.onmessage = function(e) { var d = e.data; if (d.r) { end(); ok(d.r); } else if (d.e) { end(); no(new Error(d.e)); } else prog(d.f, d.m); };
+    w.onerror = function(e) { end(); no(new Error(e && e.message || 'worker gagal')); };
+    w.postMessage(job);
+  }).catch(function(e) { console.warn('[PNG] worker dilewati:', e); return _pngMake(job, prog); });
+}
+
 function pngLoadFile() {
   if (!_pngImgFile || !_pngWfFile) { toast('Pilih file gambar dan world file (.pgw/.jgw/.wld) dulu', 'err'); return; }
   if (!_map) { toast('Peta belum terbuka, buka tab Pemetaan dulu', 'err'); return; }
@@ -16969,12 +17290,15 @@ function pngLoadFile() {
     var wf = _pngParseWorldFile(await _pngWfFile.text());
     var prjTxt = _pngPrjFile ? await _pngPrjFile.text() : '';
     var size = await _pngImageSize(_pngImgFile);
-    var kind = size ? size.kind : '';
-    var W = size ? size.w : 0, H = size ? size.h : 0;
+    if (!size) {      /* format tanpa header yang dikenal: ukurannya ditanyakan ke browser */
+      prog(0.05, 'Membaca ukuran gambar...');
+      var probe = await createImageBitmap(_pngImgFile, { imageOrientation: 'none' });
+      size = { w: probe.width, h: probe.height, kind: '' }; probe.close();
+    }
+    var kind = size.kind, W = size.w, H = size.h;
 
     // ukuran sampel & faktor perkecil
-    var f = 1;
-    if (size) f = Math.max(1, Math.ceil(Math.sqrt((W * H) / budget)), Math.ceil(Math.max(W, H) / _PNG_MAXSIDE));
+    var f = Math.max(1, Math.ceil(Math.sqrt((W * H) / budget)), Math.ceil(Math.max(W, H) / _PNG_MAXSIDE));
 
     // CRS
     function bboxOf(w, h) {
@@ -16997,32 +17321,10 @@ function pngLoadFile() {
       if (inDeg) return { geographic: true, label: 'diasumsikan WGS84' };
       throw new Error('File .prj tidak dikenali dan CRS tidak diisi. Isi kode EPSG saat diminta.');
     }
-    var crs = size ? await resolveCRS(bboxOf(W, H)) : null;
-
-    // dekode + perkecil
-    var img = null, how = '';
-    if (kind === 'png') {
-      var hd = new Uint8Array(await _pngImgFile.slice(0, 33).arrayBuffer());
-      var bd = hd[24], ct = hd[25], il = hd[28];
-      if (!il && typeof DecompressionStream !== 'undefined' && typeof ReadableStream !== 'undefined') {
-        try { prog(0.05, 'Membaca PNG secara streaming (' + (_pngImgFile.size / 1048576).toFixed(0) + ' MB)...'); img = await _pngStreamDecode(_pngImgFile, W, H, bd, ct, f, prog); how = 'streaming'; }
-        catch (e) { console.warn('[PNG] stream gagal, pakai dekoder browser:', e); img = null; }
-      }
-    }
-    if (!img) { img = await _pngBitmapDecode(_pngImgFile, size, f, prog); how = 'dekoder browser'; }
-    if (!size) { W = img.W; H = img.H; f = 1; crs = await resolveCRS(bboxOf(W, H)); }
-    img.W = W; img.H = H; img.f = img.f || f; if (!img.kx) { img.kx = img.w / W; img.ky = img.h / H; }
-
-    prog(0.72, 'Memproyeksikan ke peta...');
-    var conv = crs.geographic ? null : proj4('EPSG:4326', crs.def);
-    var wr = await _pngWarpToMercator(img, wf, conv, budget, prog);
-    img.rgba = null;
-    prog(0.93, 'Membuat gambar tampilan (' + wr.w + '×' + wr.h + ')...');
-    await _tifYield();
-    var blob = await _pngEncode(wr.rgba, wr.w, wr.h);
-    wr.rgba = null;
-    var localUrl = URL.createObjectURL(blob);
-    var bounds = wr.bounds;
+    var crs = await resolveCRS(bboxOf(W, H));
+    var img = await _pngMakeAway({ file: _pngImgFile, W: W, H: H, kind: kind, f: f, wf: wf, def: crs.geographic ? null : crs.def, budget: budget }, prog), how = img.how;
+    var localUrl = URL.createObjectURL(img.blob);
+    var bounds = img.bounds;
 
     var _pngId = 'png_' + Date.now();
     var _pngPane = _ensureLayerPane(_pngId, 221, _map); // z final diatur _layerOrderApply
@@ -21647,9 +21949,9 @@ async function sgOpenProject() {
 }
 /* Parse + validasi + terapkan; true bila berhasil */
 function _sgOpenFromText(text) {
-  var data;
-  var raw = (text == null) ? '' : String(text);
-  try { data = JSON.parse(raw); }
+  var data = text && typeof text === 'object' ? text : null;      /* sudah diurai worker */
+  var raw = (text == null || data) ? '' : String(text);
+  if (!data) try { data = JSON.parse(raw); }
   catch(err) {
     /* Coba pulihkan: buang BOM/spasi/karakter kontrol di awal-akhir, atau ambil dari '{' pertama s/d '}' terakhir */
     try {
@@ -21933,6 +22235,7 @@ function _sgFromShpBuffers(b, baseName) {
   var parts = [{ name: baseName + '.shp', blob: new Blob([b.shp]) }];
   if (b.dbf) parts.push({ name: baseName + '.dbf', blob: new Blob([b.dbf]) });
   if (b.prj) parts.push({ name: baseName + '.prj', blob: new Blob([b.prj]) });
+  if (b.cpg) parts.push({ name: baseName + '.cpg', blob: new Blob([b.cpg]) });
   return _sgRegAsset('shp', parts, null);
 }
 /* Dipanggil di titik "layer ditambahkan": menautkan layer ke berkas sumbernya */
@@ -22213,6 +22516,35 @@ async function _sgPackProject(json) {
   zip.file('manifest.json', JSON.stringify(man), { compression: 'DEFLATE' });
   return zip.generateAsync({ type: 'blob', streamFiles: true, mimeType: 'application/octet-stream' });
 }
+/* Baca file project di worker: buka ZIP, urai JSON, lalu geometri tiap layer dipadatkan. Null = pakai cara biasa. */
+var _sgReadPool = null;
+function _sgReadAway(file, zipped) {
+  if (file.size < 400000 || !window._sgHeavy || !window.SGPerf || !SGPerf.canWork) return Promise.resolve(null);
+  _sgReadPool = _sgReadPool || SGPerf.pool({ toString: function() {
+    return '(function(){' + _sgHeavy.packSrc() + '\n' + _sgTokenize + '\n' +
+      'return async function(file,zipped,lib){var t;if(zipped){if(!self.JSZip)importScripts(lib);t=await(await JSZip.loadAsync(file)).file("project.json").async("string");}else t=await file.text();' +
+      'var o=JSON.parse(t);t=null;return o&&o.app==="SandGIS"?{o:o,geos:_sgTokenize(o)}:null;};})()';
+  } });
+  return _sgReadPool.run([file, zipped, 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js']).then(function(r) { return r && _sgGeoFix(r.o, r.geos); })
+    .catch(function(e) { console.warn('[Buka project] worker dilewati:', e); return null; });
+}
+/* Ganti geometri fitur dengan rujukan ke larik padat (bentuk yang sama dengan autosave). Hanya berjalan di worker. */
+function _sgTokenize(o) {
+  var geos = {}, n = 0, base = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function pt(p) { return Array.isArray(p) && p.length > 1 && p.length < 4 && p.every(function(v) { return typeof v === 'number'; }); }
+  function fit(g) {
+    if (!g || TY.indexOf(g.type) < 0 || !Array.isArray(g.coordinates) || !g.coordinates.length) return false;
+    if (g.type === 'MultiPolygon' && g.coordinates.some(function(q) { return !q.length; })) return false;
+    return parts(g).every(function(a) { return a.length && a.every(pt); });
+  }
+  [o].concat((o.maps || []).map(function(m) { return m && m.state; })).forEach(function(x) {
+    ((x && x.shpLayers) || []).forEach(function(l) {
+      var fs = (l.features || []).filter(function(f) { return f && fit(f.geometry); }); if (fs.length < 200 && JSON.stringify(fs).length < 200000) return;
+      var uid = base + (n++); geos[uid] = pack(fs.map(function(f) { return f.geometry; })); fs.forEach(function(f, i) { f.geometry = '§G' + uid + ':' + i + '§'; });
+    });
+  });
+  return geos;
+}
 /* Buka dari File/Blob: ZIP baru atau JSON lama (otomatis dikenali) */
 async function _sgOpenFromBlob(file) {
   var head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
@@ -22223,7 +22555,7 @@ async function _sgOpenFromBlob(file) {
     catch (e) { if (typeof toast === 'function') toast('❌ File project rusak / bukan paket SandGIS: ' + (e && e.message || e), 'err'); return false; }
     var pj = zip.file('project.json');
     if (!pj) { if (typeof toast === 'function') toast('❌ Paket tidak berisi project.json', 'err'); return false; }
-    var text = await pj.async('string'), pool = new Map();
+    var text = await _sgReadAway(file, true) || await pj.async('string'), pool = new Map();
     try {
       var mf = zip.file('manifest.json'), man = mf ? JSON.parse(await mf.async('string')) : { assets: [] };
       for (var i = 0; i < (man.assets || []).length; i++) {
@@ -22238,7 +22570,7 @@ async function _sgOpenFromBlob(file) {
     window._sgOpenAssets = pool;
     try { return _sgOpenFromText(text); } finally { window._sgOpenAssets = null; }
   }
-  return _sgOpenFromText(await file.text());
+  return _sgOpenFromText(await _sgReadAway(file, false) || await file.text());
 }
 
 /* ── dialog daftar berkas terlampir ── */
@@ -24347,7 +24679,8 @@ function genRenderLegend(skipEditor) {
     return (!_genMap || !_genShpLayers[l.id] || _genMap.hasLayer(_genShpLayers[l.id])) && _shpGeomType(l) !== 'polygon' && !l.legendHidden;
   }).map(function(l){
     var nm = _legendName(l);
-    var sym = _resolveSymbol(l, 'line');
+    var dot = l.features && l.features[0] && l.features[0].geometry && /Point$/.test(l.features[0].geometry.type);      // layer titik: lambang bulat, bukan garis
+    var sym = dot ? _resolveSymbol(Object.assign({}, l, { fillOpacity: 90, outlineColor: '#ffffff', weight: 1 }), 'point') : _resolveSymbol(l, 'line');
     var svgSym = _legendSymSvg(sym.symType, sym.fillColor, sym.fillOpacity, sym.strokeColor, sym.strokeWidth);
     return '<div style="'+rowStyle+'">'+svgSym+'<span style="'+labelStyle+'" title="'+_e(nm)+'">'+_e(nm)+'</span></div>';
   }).join('');
@@ -35621,7 +35954,8 @@ function shpToTitik(layerId){
   var S='width:100%;padding:7px 8px;background:var(--inp,#fff);border:1px solid var(--brd,#ccc);border-radius:5px;color:var(--txt,#222);font:13px Arial,sans-serif;box-sizing:border-box';
   m.innerHTML='<div style="background:var(--card,#fff);color:var(--txt,#222);border:1px solid var(--brd,#ccc);border-radius:10px;padding:16px;width:360px;max-width:100%;max-height:92vh;overflow:auto;font:13px Arial,sans-serif">'+
    '<div style="font-weight:700;font-size:14px;margin-bottom:4px">📍 Jadikan Titik</div>'+
-   '<div style="color:var(--mute,#667);font-size:12px;margin-bottom:10px">'+_e(l.name)+', '+pts.length+' titik akan dibuat sebagai Titik SandGIS (muncul di Layout &amp; legenda).</div>'+
+   '<div style="color:var(--mute,#667);font-size:12px;margin-bottom:10px">'+_e(l.name)+', '+pts.length.toLocaleString('id-ID')+(pts.length>5000?' titik.':' titik akan dibuat sebagai Titik SandGIS (muncul di Layout &amp; legenda).')+'</div>'+
+   (pts.length>1000?'<div style="font-size:12px;line-height:1.5;margin-bottom:10px;padding:8px 10px;border:1px solid var(--brd,#ccc);border-radius:6px">'+(pts.length>5000?'Batasnya 5.000 titik per layer. Biarkan sebagai layer titik: tetap tampil di Layout dan jauh lebih ringan.':'Titik sebanyak ini membuat peta terasa berat karena tiap titik punya ikon dan label sendiri.')+'</div>':'')+
    '<label style="font-size:12px;font-weight:600">Jenis titik</label>'+
    '<select id="s2t-type" style="'+S+';margin:3px 0 6px"><option value="__new">＋ Jenis baru (sendiri)</option>'+types.map(function(t){return '<option value="'+_e(t)+'">'+_e(PETA_PT_TYPES[t].label)+'</option>';}).join('')+'</select>'+
    '<div id="s2t-new" style="display:flex;gap:6px;margin-bottom:8px"><input id="s2t-nm" value="'+_e(l.name.replace(/^\s*\d+[\.\)]\s*/,'').slice(0,28))+'" style="'+S+'" placeholder="Nama jenis (muncul di legenda)"><input id="s2t-col" type="color" value="'+(/^#[0-9a-f]{6}$/i.test(l.color||'')?l.color:'#e84393')+'" style="width:42px;height:34px;padding:0;border:1px solid var(--brd,#ccc);border-radius:5px"></div>'+
@@ -35631,6 +35965,7 @@ function shpToTitik(layerId){
    '<div style="display:flex;gap:8px;justify-content:flex-end"><button id="s2t-x" style="padding:7px 14px;border:1px solid var(--brd,#ccc);background:transparent;color:inherit;border-radius:6px;cursor:pointer">Batal</button><button id="s2t-ok" style="padding:7px 14px;border:0;background:var(--sg,var(--sg));color:var(--accent-fg);border-radius:6px;cursor:pointer;font-weight:700">Buat '+pts.length+' Titik</button></div></div>';
   document.body.appendChild(m);
   var sel=m.querySelector('#s2t-type'),nw=m.querySelector('#s2t-new');
+  if(pts.length>5000){ var okb=m.querySelector('#s2t-ok'); okb.disabled=true; okb.style.opacity='.45'; okb.style.cursor='not-allowed'; }
   sel.onchange=function(){nw.style.display=sel.value==='__new'?'flex':'none';};
   m.onclick=function(e){if(e.target===m) m.remove();}; m.querySelector('#s2t-x').onclick=function(){m.remove();};
   m.querySelector('#s2t-ok').onclick=function(){
@@ -36814,7 +37149,7 @@ html[lang=en] #rg-ribbon .rg-panel .sg-item .rg-lb{max-width:none;overflow:visib
             var c=document.createElement('canvas'); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height);
             var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
             return page.render({canvasContext:x,viewport:vp}).promise.then(function(){
-              return {dataUrl:c.toDataURL('image/jpeg',0.9),name:file.name.replace(/\.pdf$/i,'')+(doc.numPages>1?' (hal. '+pn+')':''),multiply:true};
+              return new Promise(function(r){ c.toBlob(r,'image/jpeg',0.9); }).then(readURL).then(function(u){ return {dataUrl:u,name:file.name.replace(/\.pdf$/i,'')+(doc.numPages>1?' (hal. '+pn+')':''),multiply:true}; });
             });
           });
         });
@@ -36857,20 +37192,31 @@ html[lang=en] #rg-ribbon .rg-panel .sg-item .rg-lb{max-width:none;overflow:visib
     if(e.img.complete&&e.img.naturalWidth) go(); else { e.img.onload=go; e.img.onerror=function(){ toastS('⚠ Gambar tidak bisa dibaca','err'); }; }
     return e;
   }
+  /* Perkecil gambar di worker. Hasil null = berkas asli sudah cukup kecil dan dipakai apa adanya. */
+  var small=null;
+  function shrinkFile(file,keep,max){
+    return createImageBitmap(file).then(function(b){
+      var w=b.width,h=b.height,big=file.size>4*1024*1024||Math.max(w,h)>max; if(keep&&!big){ b.close(); return null; }
+      var s=Math.min(1,max/Math.max(w,h)),c=new OffscreenCanvas(Math.round(w*s),Math.round(h*s)),x=c.getContext('2d');
+      x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.imageSmoothingQuality='high'; x.drawImage(b,0,0,c.width,c.height); b.close();
+      return c.convertToBlob({type:'image/jpeg',quality:0.9});
+    });
+  }
+  function imageToUrl(file){
+    var keep=/png|gif|webp|svg/.test(file.type);
+    function here(){ return readURL(file).then(function(url){ return loadImg(url).then(function(img){
+      var big=file.size>4*1024*1024||Math.max(img.naturalWidth,img.naturalHeight)>4096; return keep&&!big?url:shrink(img,4096,'image/jpeg',0.9); }); }); }
+    if(/svg/.test(file.type)||typeof OffscreenCanvas==='undefined'||!window.SGPerf||!SGPerf.canWork) return here();
+    small=small||SGPerf.pool(shrinkFile);
+    return small.run([file,keep,4096]).then(function(b){ return readURL(b||file); },function(e){ console.warn('[Gambar] worker dilewati:',e); return here(); });
+  }
   function importFile(file){
     var ext=(file.name.split('.').pop()||'').toLowerCase();
     if(!window._map){ toastS('Buka peta dulu','err'); return Promise.resolve(); }
     toastS('⏳ Memproses '+file.name+'…','warn');
     var job;
     if(ext==='pdf'||file.type==='application/pdf'){ job=pdfToDataUrl(file); }
-    else {
-      job=readURL(file).then(function(url){ return loadImg(url).then(function(img){
-        var big=file.size>4*1024*1024||Math.max(img.naturalWidth,img.naturalHeight)>4096;
-        var png=/png|gif|webp|svg/.test(file.type)&&!big;
-        var out=png?url:shrink(img,4096,(file.type==='image/png'&&!big)?'image/png':'image/jpeg',0.9);
-        return {dataUrl:out,name:file.name.replace(/\.[^.]+$/,'')};
-      }); });
-    }
+    else job=imageToUrl(file).then(function(url){ return {dataUrl:url,name:file.name.replace(/\.[^.]+$/,'')}; });
     return job.then(function(o){ if(o){ addEntry(o,true); toastS('✅ '+o.name+' ditambahkan, geser/skala/putar dengan handle'); } })
       .catch(function(err){ toastS('⚠ '+err.message,'err'); });
   }
@@ -46482,14 +46828,13 @@ var SGI_MAP = {
     return ok;
   }
 
-  var _origE2F = window._dxfEntityToFeatures;
-  if (typeof _origE2F === 'function') {
-    window._sg64OrigEntityToFeatures = _origE2F;
-    window._dxfEntityToFeatures = function (entity, xform, ctx) {
+  /* Bungkus pengurai entitas dengan pra-proses di atas; dipakai di halaman dan di worker pembaca DXF */
+  function refine(base) {
+    return function (entity, xform, ctx) {
       var p;
       try { p = prep(entity); } catch (err) { console.warn('[SG64] prep gagal', entity && entity.type, err); p = entity; }
       if (!p) return [];
-      var fs = _origE2F(p, xform, ctx);
+      var fs = base(p, xform, ctx);
       var out = [];
       for (var i = 0; i < fs.length; i++) {
         var f = fs[i];
@@ -46502,6 +46847,15 @@ var SGI_MAP = {
         out.push(f);
       }
       return out;
+    };
+  }
+  var _origE2F = window._dxfEntityToFeatures;
+  if (typeof _origE2F === 'function') {
+    window._sg64OrigEntityToFeatures = _origE2F;
+    window._dxfEntityToFeatures = refine(_origE2F);
+    window._dxfReaderSrc = function () {
+      return [_utmToLonLat, _dxfShiftZ, _dxfExpandInsert, _dxfScanEntityTypes, _origE2F, bulgeArc, densifyBulges, mirrorX, bsplinePoints, fitCurve, cleanCadText, prep, finiteCoords, refine, _dxfRead].join('\n') +
+        '\nvar DEG=Math.PI/180;_dxfEntityToFeatures=refine(_dxfEntityToFeatures);';
     };
   }
 
